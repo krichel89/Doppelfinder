@@ -8,6 +8,27 @@ jobs:
     runs-on: macos-15-intel  # baut trotzdem für Apple-Chips; arm64-Maschinen sind oft belegt
     steps:
       - uses: actions/checkout@v4
+      - name: Dateioperationen prüfen
+        run: bash test.sh
+      - name: Startprobe
+        run: |
+          ARCH=x86_64 bash build.sh
+          mkdir -p /tmp/links/Unterordner /tmp/rechts
+          echo hallo > /tmp/links/Notiz.txt; cp /etc/hosts /tmp/rechts/hosts.txt
+          defaults write de.krichel.doppelfinder path.links /tmp/links
+          defaults write de.krichel.doppelfinder path.rechts /tmp/rechts
+          build/Doppelfinder.app/Contents/MacOS/Doppelfinder 2> start.log &
+          PID=$!
+          sleep 12
+          screencapture -x start.png || true
+          cat start.log
+          kill -0 $PID && kill $PID
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Startprobe
+          path: start.png
+          if-no-files-found: ignore
       - run: bash build.sh
         env:
           BUILD_NUMBER: ${{ github.run_number }}

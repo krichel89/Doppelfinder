@@ -10,11 +10,12 @@ fi
 
 # Version zählt automatisch: CI-Nummer, sonst Anzahl der Commits.
 NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 0)}"
+ARCH="${ARCH:-arm64}"
 APP="build/Doppelfinder.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 
-xcrun swiftc -O -swift-version 5 -target arm64-apple-macos12.0 \
+xcrun swiftc -O -swift-version 5 -target "${ARCH}-apple-macos12.0" \
   Sources/*.swift -o "$APP/Contents/MacOS/Doppelfinder"
 
 cat > "$APP/Contents/Info.plist" <<PLIST

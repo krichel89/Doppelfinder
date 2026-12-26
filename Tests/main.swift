@@ -1,0 +1,100 @@
+// Prüft die Dateioperationen ohne Oberfläche. Aufruf: siehe test.sh
+// Argument 1: Arbeitsordner, Argument 2: Ordner auf einem zweiten Laufwerk
+import Foundation
+
+let fm = FileManager.default
+let base = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+let other = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+var failures = 0
+
+func check(_ ok: Bool, _ name: String) {
+    print((ok ? "ok      " : "FEHLER  ") + name)
+    if !ok { failures += 1 }
+}
+func dir(_ name: String, in parent: URL = base) -> URL {
+    let u = parent.appendingPathComponent(name, isDirectory: true)
+    try! fm.createDirectory(at: u, withIntermediateDirectories: true)
+    return u
+}
+@discardableResult
+func file(_ name: String, _ text: String, in parent: URL) -> URL {
+    let u = parent.appendingPathComponent(name)
+    try! text.write(to: u, atomically: true, encoding: .utf8)
+    return u
+}
+func text(_ u: URL) -> String? { return try? String(contentsOf: u, encoding: .utf8) }
+func leftovers(_ u: URL) -> Bool {
+    return try! fm.contentsOfDirectory(atPath: u.path).contains { $0.hasPrefix(".doppelfinder-") }
+}
+func transfer(_ s: URL, _ t: URL, replace: Bool = false, move: Bool) -> TransferResult {
+    return TransferJob(items: [TransferItem(source: s, target: t, replace: replace)], move: move).run()
+}
+
+let a = dir("a"), b = dir("b"), x = dir("x", in: other)
+check(!Files.sameVolume(a, x), "zweites Laufwerk erkannt")
+
+// Kopieren
+let f = file("bild.txt", "neu", in: a)
+let old = Date(timeIntervalSince1970: 1_000_000_000)
+try! fm.setAttributes([.modificationDate: old], ofItemAtPath: f.path)
+var r = transfer(f, b.appendingPathComponent("bild.txt"), move: false)
+check(r.errors.isEmpty && text(b.appendingPathComponent("bild.txt")) == "neu" && text(f) == "neu", "kopieren")
+let date = try! fm.attributesOfItem(atPath: b.appendingPathComponent("bild.txt").path)[.modificationDate] as! Date
+check(date == old, "Änderungsdatum bleibt erhalten")
+
+// Ohne Ersetzen darf nichts überschrieben werden
+let c = file("bild.txt", "alt", in: dir("c"))
+r = transfer(f, c, move: false)
+check(!r.errors.isEmpty && text(c) == "alt", "kopieren überschreibt nie ungefragt")
+r = transfer(f, c, move: true)
+check(!r.errors.isEmpty && text(c) == "alt" && text(f) == "neu", "bewegen überschreibt nie ungefragt")
+check(!leftovers(c.deletingLastPathComponent()), "keine Reste nach Fehler")
+
+// Ersetzen
+r = transfer(f, c, replace: true, move: false)
+print("        ", r.errors)
+check(r.errors.isEmpty && text(c) == "neu", "ersetzen")
+let trash = fm.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+if let names = try? fm.contentsOfDirectory(atPath: trash.path) {
+    check(names.contains { text(trash.appendingPathComponent($0)) == "alt" }, "Ersetztes liegt im Papierkorb")
+} else { print("ohne    Papierkorb nicht lesbar, nicht geprüft") }
+
+// Ordner auf anderes Laufwerk bewegen
+let d = dir("ordner", in: a)
+for i in 0..<50 { file("\(i).txt", "\(i)", in: d) }
+try! fm.createSymbolicLink(at: d.appendingPathComponent("link"), withDestinationURL: f)
+let moved = x.appendingPathComponent("ordner")
+r = transfer(d, moved, move: true)
+check(r.errors.isEmpty && !Files.exists(d) && (0..<50).allSatisfy { text(moved.appendingPathComponent("\($0).txt")) == "\($0)" },
+      "Ordner auf anderes Laufwerk bewegen")
+check((try? fm.destinationOfSymbolicLink(atPath: moved.appendingPathComponent("link").path)) != nil && text(f) == "neu",
+      "Link bleibt Link, Ziel unberührt")
+
+// Abbrechen
+let e = dir("abbruch", in: a)
+for i in 0..<200 { file("\(i).txt", "\(i)", in: e) }
+let stopTarget = x.appendingPathComponent("abbruch")
+let job = TransferJob(items: [TransferItem(source: e, target: stopTarget, replace: false)], move: true)
+job.onProgress = { _, _, _ in job.cancel() }
+r = job.run()
+check(r.cancelled && !Files.exists(stopTarget) && !leftovers(x)
+      && (try! fm.contentsOfDirectory(atPath: e.path)).count == 200, "Abbruch lässt Original vollständig und keine Reste")
+
+// Laufwerk selbst nicht bewegen
+r = transfer(other, base.appendingPathComponent("volume"), move: true)
+check(!r.errors.isEmpty && Files.exists(x), "Laufwerk lässt sich nicht bewegen")
+
+// Hilfsfunktionen
+let inner = dir("a/tief/tiefer")
+check(Files.isInside(inner, a) && Files.isInside(a, a) && !Files.isInside(b, a), "Ordner in sich selbst erkannt")
+check(Files.freeName(for: f, isFolder: false, taken: []).lastPathComponent == "bild Kopie.txt", "freier Name Datei")
+check(Files.freeName(for: dir("v1.2"), isFolder: true, taken: []).lastPathComponent == "v1.2 Kopie", "freier Name Ordner")
+if let n = try? Files.rename(f, to: "Bild.txt") {
+    check(try! fm.contentsOfDirectory(atPath: a.path).contains("Bild.txt") && text(n) == "neu", "nur Groß-/Kleinschreibung umbenennen")
+} else { check(false, "nur Groß-/Kleinschreibung umbenennen") }
+file("belegt.txt", "belegt", in: a)
+check((try? Files.rename(a.appendingPathComponent("belegt.txt"), to: "bild.TXT")) == nil
+      && text(a.appendingPathComponent("Bild.txt")) == "neu", "umbenennen überschreibt nichts")
+
+print(failures == 0 ? "Alle Prüfungen bestanden" : "\(failures) Prüfungen fehlgeschlagen")
+exit(failures == 0 ? 0 : 1)
