@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel  # baut trotzdem für Apple-Chips; arm64-Maschinen sind oft belegt
     steps:
       - uses: actions/checkout@v4
       - run: bash build.sh
