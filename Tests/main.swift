@@ -96,5 +96,45 @@ file("belegt.txt", "belegt", in: a)
 check((try? Files.rename(a.appendingPathComponent("belegt.txt"), to: "bild.TXT")) == nil
       && text(a.appendingPathComponent("Bild.txt")) == "neu", "umbenennen überschreibt nichts")
 
+// Netzwerkadressen
+func parsed(_ s: String, _ scheme: String = "smb") -> String? { return RemoteAddress.parse(s, defaultScheme: scheme)?.address.text }
+check(parsed("nas/fotos") == "smb://nas/fotos", "Adresse: kurz")
+check(parsed("\\\\nas\\Meine Fotos") == "smb://nas/Meine%20Fotos", "Adresse: Windows-Schreibweise")
+check(parsed("SMB://nas:445/a%20b/c") == "smb://nas/a%20b/c", "Adresse: kodiert, Standardport")
+check(parsed("nas:/export/fotos", "nfs") == "nfs://nas/export/fotos", "Adresse: NFS")
+check(parsed("davs://wolke.example:8443/dav") == "https://wolke.example:8443/dav", "Adresse: WebDAV")
+check(parsed("sftp://nas/x") == nil && parsed("") == nil && parsed("nas/../x") == nil, "Adresse: Ungültiges abgelehnt")
+let secret = RemoteAddress.parse("smb://harald:ge%40heim@nas/fotos", defaultScheme: "smb")!
+check(secret.password == "ge@heim" && secret.address.user == "harald", "Adresse: Kennwort gelesen")
+let stored = String(decoding: try! JSONEncoder().encode(Bookmark.remote(secret.address)), as: UTF8.self)
+check(!stored.contains("heim"), "Kennwort wird nicht gespeichert")
+
+let mounts = [Mount(path: "/", isLocal: true, remote: nil),
+              Mount(path: "/Volumes/Fotos", isLocal: false,
+                    remote: Mount.address(source: "//harald@NAS._smb._tcp.local/Fotos", type: "smbfs", path: "/Volumes/Fotos"))]
+func local(_ s: String) -> String? {
+    return Mount.localURL(for: RemoteAddress.parse(s, defaultScheme: "smb")!.address, in: mounts)?.path
+}
+check(local("nas/fotos/2026/März") == "/Volumes/Fotos/2026/März", "verbundene Freigabe wiedererkannt")
+check(local("nas.local/fotos") == "/Volumes/Fotos", "Rechnername mit .local")
+check(local("nas/fotos2") == nil && local("anderer/fotos") == nil && local("smb://eva@nas/fotos") == nil,
+      "fremde Freigabe, Rechner, Benutzer unterschieden")
+let mark = Bookmark.forFolder(URL(fileURLWithPath: "/Volumes/Fotos/2026/Cannes"), in: mounts)
+check(mark?.address?.path == ["Fotos", "2026", "Cannes"] && mark?.root?.path == ["Fotos"], "Unterordner auf Server merken")
+check(Mount.current().contains { $0.path == "/" && $0.isLocal }, "Laufwerke lesen")
+
+// Echte Server, nur wenn angegeben: Adresse, Kennwort (aus der Umgebung)
+for (name, value) in ProcessInfo.processInfo.environment.sorted(by: { $0.key < $1.key }) where name.hasPrefix("TESTSERVER_") {
+    guard let p = RemoteAddress.parse(value, defaultScheme: "smb") else { check(false, name); continue }
+    var outcome: ServerConnector.Outcome?
+    ServerConnector.connect(p.address.share, password: p.password, allowUI: false) { outcome = $0 }
+    let end = Date().addingTimeInterval(40)
+    while outcome == nil, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    let now = Mount.current()
+    print("         \(name): \(outcome.map { "\($0)" } ?? "keine Antwort")", now.compactMap { $0.remote?.text })
+    let found = Mount.localURL(for: p.address, in: now)
+    check(found.flatMap { text($0.appendingPathComponent("probe.txt")) } == "vom Server\n", "\(name): verbunden, wiedererkannt, Datei gelesen")
+}
+
 print(failures == 0 ? "Alle Prüfungen bestanden" : "\(failures) Prüfungen fehlgeschlagen")
 exit(failures == 0 ? 0 : 1)

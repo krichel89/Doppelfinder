@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         w.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         w.isReleasedWhenClosed = false
         w.delegate = self
-        w.setContentSize(NSSize(width: 1200, height: 700))
+        w.setContentSize(NSSize(width: 1380, height: 740))
         w.center()
         w.setFrameAutosaveName("main")
         window = w
@@ -95,6 +95,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         hidden.target = self
         item(look, "Neu laden", #selector(PaneController.reloadNow(_:)), "r")
 
+        let side = item(look, "Seitenleiste ein/aus", #selector(RootController.toggleSidebar(_:)), "s", [.command, .option])
+        side.target = root
+
         let go = add("Gehe zu", to: bar)
         item(go, "Zurück", #selector(PaneController.goBack(_:)), "ö")
         item(go, "Vorwärts", #selector(PaneController.goForward(_:)), "ä")
@@ -103,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         go.addItem(.separator())
         item(go, "Gleicher Ordner wie andere Seite", #selector(PaneController.showSameAsOther(_:)), "g", [.command, .option])
         item(go, "Gehe zum Ordner …", #selector(PaneController.goToFolder(_:)), "g", [.command, .shift])
+        root.networkMenu = add("Netzwerk", to: bar)
         return bar
     }
 

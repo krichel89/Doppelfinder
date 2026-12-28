@@ -184,6 +184,7 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         m.addItem(.separator())
         m.addItem(withTitle: "Umbenennen …", action: #selector(renameSelection(_:)), keyEquivalent: "")
         m.addItem(withTitle: "Neuer Ordner …", action: #selector(newFolder(_:)), keyEquivalent: "")
+        m.addItem(withTitle: "In Seitenleiste merken", action: #selector(rememberFolder(_:)), keyEquivalent: "")
         m.addItem(withTitle: "Im Finder zeigen", action: #selector(revealInFinder(_:)), keyEquivalent: "")
         m.addItem(.separator())
         m.addItem(withTitle: "In den Papierkorb", action: #selector(trashSelection(_:)), keyEquivalent: "")
@@ -526,19 +527,21 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     }
 
     @objc func ejectVolume(_ sender: Any?) {
-        guard let volume = currentVolume() else { return }
-        do {
-            try NSWorkspace.shared.unmountAndEjectDevice(at: volume)
-        } catch {
-            root?.showError("Auswerfen nicht möglich", error.localizedDescription)
-        }
+        if let volume = currentVolume() { root?.eject(volume) }
     }
 
-    private func currentVolume() -> URL? {
-        let v = (try? directory.resourceValues(forKeys: [.volumeURLKey]))?.volume
-        guard let volume = v, volume.path.hasPrefix("/Volumes/") else { return nil }
-        return volume
+    private func currentVolume() -> Mount? {
+        guard let m = Mount.containing(directory, in: Mount.current()), m.path.hasPrefix("/Volumes/") else { return nil }
+        return m
     }
+
+    /// Ein ausgewählter Ordner, sonst der angezeigte.
+    var folderToRemember: URL {
+        let chosen = selectedEntries()
+        return chosen.count == 1 && chosen[0].isFolder ? chosen[0].url : directory
+    }
+
+    @objc func rememberFolder(_ sender: Any?) { root?.remember(folderToRemember) }
 
     // MARK: Menüs
 

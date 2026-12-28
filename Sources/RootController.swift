@@ -5,6 +5,17 @@ import Quartz
 final class RootController: NSViewController {
     let left = PaneController(id: "links")
     let right = PaneController(id: "rechts")
+    let sidebar = SidebarController()
+
+    var bookmarks: [Bookmark] = BookmarkStore.load() {
+        didSet {
+            BookmarkStore.save(bookmarks)
+            sidebar.reload()
+            fillNetworkMenu()
+        }
+    }
+    var connecting = Set<UUID>() { didSet { sidebar.reload() } }
+    var networkMenu: NSMenu? { didSet { fillNetworkMenu() } }
     private(set) var active: PaneController
     private let split = NSSplitView()
     private var job: TransferJob?
@@ -22,17 +33,22 @@ final class RootController: NSViewController {
         super.init(nibName: nil, bundle: nil)
         left.root = self
         right.root = self
+        sidebar.root = self
     }
 
     required init?(coder: NSCoder) { fatalError("nicht verwendet") }
 
     override func loadView() {
+        addChild(sidebar)
         addChild(left)
         addChild(right)
         split.isVertical = true
         split.dividerStyle = .thin
+        split.addArrangedSubview(sidebar.view)
         split.addArrangedSubview(left.view)
         split.addArrangedSubview(right.view)
+        // Beim Vergrößern des Fensters behält die Seitenleiste ihre Breite.
+        split.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
 
         let copyButton = NSButton(title: "Kopieren  F5", target: self, action: #selector(copyClicked(_:)))
         let moveButton = NSButton(title: "Bewegen  F6", target: self, action: #selector(moveClicked(_:)))
@@ -60,7 +76,9 @@ final class RootController: NSViewController {
 
     func windowIsReady() {
         view.layoutSubtreeIfNeeded()
-        split.setPosition(split.bounds.width / 2, ofDividerAt: 0)
+        let sideWidth: CGFloat = 210
+        split.setPosition(sideWidth, ofDividerAt: 0)
+        split.setPosition(sideWidth + (split.bounds.width - sideWidth) / 2, ofDividerAt: 1)
         left.focus()
     }
 
@@ -86,6 +104,8 @@ final class RootController: NSViewController {
 
     @objc private func copyClicked(_ sender: Any?) { active.copyToOther(sender) }
     @objc private func moveClicked(_ sender: Any?) { active.moveToOther(sender) }
+
+    @objc func toggleSidebar(_ sender: Any?) { sidebar.view.isHidden.toggle() }
 
     @objc func toggleHidden(_ sender: Any?) {
         RootController.showHidden.toggle()
