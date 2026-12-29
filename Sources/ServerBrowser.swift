@@ -5,8 +5,7 @@ struct FoundServer {
     let address: RemoteAddress
 }
 
-/// Sucht über Bonjour nach Servern im lokalen Netz.
-@MainActor
+/// Sucht über Bonjour nach Servern im lokalen Netz. Nur auf der Hauptwarteschlange benutzen.
 final class ServerBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
     var onChange: (() -> Void)?
     private var browsers: [NetServiceBrowser] = []

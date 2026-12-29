@@ -247,20 +247,24 @@ enum ServerConnector {
             DispatchQueue.main.async { done(.failed("Die Adresse ist ungültig.")) }
             return
         }
-        let open = NSMutableDictionary()
-        if !allowUI { open["UIOption"] = "NoUI" }
-        let status = NetFSMountURLAsync(url as CFURL, nil, address.user as CFString?, password as CFString?,
-                                        open as CFMutableDictionary, nil, nil, DispatchQueue.main) { status, _, points in
-            let paths = (points as? [String]) ?? []
+        let options = NSMutableDictionary()
+        if !allowUI { options["UIOption"] = "NoUI" }
+        // Die synchrone Variante im Hintergrund: NetFSMountURLAsync lehnt den Aufruf ohne Vorgangsnummer ab.
+        DispatchQueue.global(qos: .userInitiated).async {
+            var points: Unmanaged<CFArray>?
+            let status = NetFSMountURLSync(url as CFURL, nil, address.user as CFString?, password as CFString?,
+                                           options as CFMutableDictionary, nil, &points)
+            let paths = (points?.takeRetainedValue() as? [String]) ?? []
+            let outcome: Outcome
             if status == 0 || (status == EEXIST && !paths.isEmpty) {
-                done(.mounted(paths))
+                outcome = .mounted(paths)
             } else if status == ECANCELED || status == -128 {
-                done(.cancelled)
+                outcome = .cancelled
             } else {
-                done(.failed(message(status)))
+                outcome = .failed(message(status))
             }
+            DispatchQueue.main.async { done(outcome) }
         }
-        if status != 0 { DispatchQueue.main.async { done(.failed(message(status))) } }
     }
 
     static func message(_ status: Int32) -> String {

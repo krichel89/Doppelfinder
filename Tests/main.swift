@@ -123,12 +123,13 @@ let mark = Bookmark.forFolder(URL(fileURLWithPath: "/Volumes/Fotos/2026/Cannes")
 check(mark?.address?.path == ["Fotos", "2026", "Cannes"] && mark?.root?.path == ["Fotos"], "Unterordner auf Server merken")
 check(Mount.current().contains { $0.path == "/" && $0.isLocal }, "Laufwerke lesen")
 
-// Echte Server, nur wenn angegeben: Adresse, Kennwort (aus der Umgebung)
+// Echte Server, nur wenn über TESTSERVER_… angegeben. Bei http wartet macOS auf einen
+// Warndialog, das Laufwerk ist dann aber schon da.
 for (name, value) in ProcessInfo.processInfo.environment.sorted(by: { $0.key < $1.key }) where name.hasPrefix("TESTSERVER_") {
     guard let p = RemoteAddress.parse(value, defaultScheme: "smb") else { check(false, name); continue }
     var outcome: ServerConnector.Outcome?
     ServerConnector.connect(p.address.share, password: p.password, allowUI: false) { outcome = $0 }
-    let end = Date().addingTimeInterval(40)
+    let end = Date().addingTimeInterval(20)
     while outcome == nil, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     let now = Mount.current()
     print("         \(name): \(outcome.map { "\($0)" } ?? "keine Antwort")", now.compactMap { $0.remote?.text })
