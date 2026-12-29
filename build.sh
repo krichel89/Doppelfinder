@@ -26,6 +26,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>Doppelfinder</string>
   <key>CFBundleExecutable</key><string>Doppelfinder</string>
   <key>CFBundleIdentifier</key><string>de.krichel.doppelfinder</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.${NUMBER}</string>
   <key>CFBundleVersion</key><string>${NUMBER}</string>
@@ -44,5 +45,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# Icon in allen Größen, die macOS erwartet.
+SET="$(mktemp -d)/AppIcon.iconset"
+mkdir -p "$SET" "$APP/Contents/Resources"
+for S in 16 32 128 256 512; do
+  sips -z $S $S Icon/AppIcon.png --out "$SET/icon_${S}x${S}.png" >/dev/null
+  sips -z $((S * 2)) $((S * 2)) Icon/AppIcon.png --out "$SET/icon_${S}x${S}@2x.png" >/dev/null
+done
+iconutil -c icns "$SET" -o "$APP/Contents/Resources/AppIcon.icns"
+
 codesign --force --sign - "$APP"
+codesign --verify --strict "$APP"
+test -s "$APP/Contents/Resources/AppIcon.icns"
 echo "Fertig: $(pwd)/$APP (Version 0.1.${NUMBER})"
