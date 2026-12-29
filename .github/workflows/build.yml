@@ -1,15 +1,24 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: ['**']
   workflow_dispatch:
 jobs:
   build:
     runs-on: macos-15-intel  # baut trotzdem für Apple-Chips; arm64-Maschinen sind oft belegt
     steps:
       - uses: actions/checkout@v4
-      - name: Dateioperationen prüfen
+      - name: Testserver starten
+        run: bash Tests/server.sh
+      - name: Dateioperationen und Server prüfen
         run: bash test.sh
+        env:
+          TESTSERVER_SMB: smb://tester:probe@127.0.0.1:4450/probe/Unterordner
+          TESTSERVER_WEBDAV: http://tester:probe@127.0.0.1:8090/dav
+      - name: Ablauf im Fenster prüfen
+        run: |
+          xcrun swiftc -swift-version 5 $(ls Sources/*.swift | grep -v App.swift) Tests/WindowTest.swift -parse-as-library -o /tmp/windowtest
+          perl -e 'alarm 120; exec @ARGV' /tmp/windowtest
       - name: Startprobe
         run: |
           ARCH=x86_64 bash build.sh

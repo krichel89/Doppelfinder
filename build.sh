@@ -32,6 +32,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key><string>de</string>
   <key>CFBundleLocalizations</key><array><string>de</string></array>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Doppelfinder sucht im lokalen Netz nach Servern und Freigaben.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_smb._tcp</string><string>_afpovertcp._tcp</string><string>_nfs._tcp</string>
+    <string>_webdav._tcp</string><string>_webdavs._tcp</string><string>_ftp._tcp</string>
+  </array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>

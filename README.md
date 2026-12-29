@@ -6,6 +6,16 @@ Einfacher nativer Dateimanager für macOS mit zwei Seiten nebeneinander (Swift/A
 - Fertige App: **Actions** → neuester Lauf → **Artifacts** → `Doppelfinder`
 - Selbst bauen: `bash build.sh` (braucht die Xcode Command Line Tools)
 
+## Netzwerkfreigaben
+
+- **⌘K** oder „Server verbinden …“: `nas`, `nas/fotos` oder `smb://benutzer@nas/fotos`. Verbundene Freigaben werden automatisch gemerkt.
+- Ordner auf die Seitenleiste ziehen oder **⌃⌘T**: Ordner merken, auch Unterordner auf Servern.
+- Klick in der Seitenleiste oder **⌘1** bis **⌘9**: verbinden und öffnen.
+- Möglich sind SMB, NFS, WebDAV, AFP und FTP, soweit macOS sie einbinden kann.
+- Kennwörter speichert Doppelfinder nicht, das übernimmt der Schlüsselbund.
+
+## Hinweis
+
 Die App ist nicht von Apple beglaubigt. Nach dem Herunterladen einmalig:
 
     xattr -dr com.apple.quarantine Doppelfinder.app
