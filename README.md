@@ -20,3 +20,10 @@ Einfacher nativer Dateimanager für macOS mit zwei Seiten nebeneinander (Swift/A
 Veröffentlichte Versionen sind signiert und von Apple beglaubigt. Testversionen aus **Actions** sind es nicht. Dort nach dem Herunterladen einmalig:
 
     xattr -dr com.apple.quarantine Doppelfinder.app
+
+## Veröffentlichen
+
+Die Signatur-Geheimnisse liegen im Repo Cammello, deshalb in zwei Schritten:
+
+1. In Cammello den Ablauf [Doppelfinder fuer den Mac signieren](https://github.com/krichel89/Cammello/actions/workflows/doppelfinder-mac.yml) starten, mit der Nummer N für Version 0.1.N.
+2. Hier den Ablauf [Signierte Version veröffentlichen](https://github.com/krichel89/Doppelfinder/actions/workflows/veroeffentlichen.yml) starten, mit Laufnummer, Prüfsumme und derselben Nummer. Er legt Tag und Release an.

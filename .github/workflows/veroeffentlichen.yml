@@ -1,0 +1,48 @@
+name: Signierte Version veröffentlichen
+
+# Die App wird im Repository Cammello signiert (Ablauf doppelfinder-mac.yml),
+# weil dort die Signatur-Geheimnisse liegen. Dieser Ablauf holt das fertige
+# Paket von dort und legt Tag und Release dafür an, mit RELEASE.md als Text.
+# Die Prüfsumme steht im Protokoll des Signierlaufs.
+on:
+  workflow_dispatch:
+    inputs:
+      cammello_lauf:
+        description: "Nummer des Signierlaufs in Cammello"
+        type: string
+        required: true
+      sha256:
+        description: "Prüfsumme aus dem Protokoll des Signierlaufs"
+        type: string
+        required: true
+      nummer:
+        description: "N der Version 0.1.N, wie im Signierlauf"
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  veroeffentlichen:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LAUF: ${{ inputs.cammello_lauf }}
+      SUMME: ${{ inputs.sha256 }}
+      NUMMER: ${{ inputs.nummer }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Holen, prüfen, veröffentlichen
+        run: |
+          set -euo pipefail
+          gh run download "$LAUF" --repo krichel89/Cammello \
+            --name Doppelfinder_Mac_signiert --dir paket
+          echo "$SUMME  paket/Doppelfinder.zip" | sha256sum --check
+          unzip -p paket/Doppelfinder.zip Doppelfinder.app/Contents/Info.plist > info.plist
+          version=$(python3 -c 'import plistlib; print(plistlib.load(open("info.plist","rb"))["CFBundleShortVersionString"])')
+          [ "$version" = "0.1.$NUMMER" ] || { echo "::error::Paket ist Version $version, nicht 0.1.$NUMMER"; exit 1; }
+          # Bricht ab, wenn es den Release schon gibt.
+          gh release create "v$version" paket/Doppelfinder.zip \
+            --target "$(cat paket/commit.txt)" \
+            --title "Doppelfinder $version" --notes-file RELEASE.md
