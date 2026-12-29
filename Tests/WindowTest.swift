@@ -54,6 +54,21 @@ enum WindowTest {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         check(wait(10) { root.left.directory.path == home && root.right.directory.path == home }, "beide Seiten verlassen das getrennte Laufwerk")
 
+        // F8 legt die Auswahl in den Papierkorb
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("f8-" + UUID().uuidString)
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for n in ["weg.txt", "bleibt.txt"] { try! n.write(to: dir.appendingPathComponent(n), atomically: true, encoding: .utf8) }
+        root.left.navigate(to: dir)
+        root.left.focus()
+        root.left.reload(selecting: [Files.real(dir).appendingPathComponent("weg.txt").path])
+        check(wait(10) { root.left.selectedURLs.count == 1 }, "Datei ausgewählt")
+        let f8 = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.function], timestamp: 0,
+                                  windowNumber: window.windowNumber, context: nil, characters: "\u{F70B}",
+                                  charactersIgnoringModifiers: "\u{F70B}", isARepeat: false, keyCode: 100)!
+        window.firstResponder?.keyDown(with: f8)
+        check(wait(15) { !Files.exists(dir.appendingPathComponent("weg.txt")) }, "F8 löscht die Auswahl")
+        check(Files.exists(dir.appendingPathComponent("bleibt.txt")), "F8 lässt andere Dateien stehen")
+
         root.bookmarks = []
         print(failures == 0 ? "Fensterprüfung bestanden" : "\(failures) Fensterprüfungen fehlgeschlagen")
         exit(failures == 0 ? 0 : 1)

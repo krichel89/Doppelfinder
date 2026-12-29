@@ -6,6 +6,7 @@ final class FileTable: NSTableView {
     var onTab: (() -> Void)?
     var onReturn: (() -> Void)?
     var onSpace: (() -> Void)?
+    var onDelete: (() -> Void)?
 
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
@@ -23,6 +24,7 @@ final class FileTable: NSTableView {
         case 48: onTab?()          // Tab
         case 36, 76: onReturn?()   // Return, Enter
         case 49: onSpace?()        // Leertaste
+        case 100: onDelete?()      // F8
         default: super.keyDown(with: event)
         }
     }

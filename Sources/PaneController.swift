@@ -166,6 +166,7 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         }
         table.onTab = { [weak self] in self?.root?.switchPane() }
         table.onReturn = { [weak self] in self?.renameSelection(nil) }
+        table.onDelete = { [weak self] in self?.trashSelection(nil) }
         table.onSpace = { [weak self] in self?.togglePreview(nil) }
 
         openWithMenu.delegate = self

@@ -52,9 +52,11 @@ final class RootController: NSViewController {
 
         let copyButton = NSButton(title: "Kopieren  F5", target: self, action: #selector(copyClicked(_:)))
         let moveButton = NSButton(title: "Bewegen  F6", target: self, action: #selector(moveClicked(_:)))
+        let deleteButton = NSButton(title: "Löschen  F8", target: self, action: #selector(deleteClicked(_:)))
+        deleteButton.toolTip = "Auswahl in den Papierkorb legen"
         copyButton.toolTip = "Auswahl auf die andere Seite kopieren"
         moveButton.toolTip = "Auswahl auf die andere Seite bewegen"
-        let buttons = NSStackView(views: [copyButton, moveButton])
+        let buttons = NSStackView(views: [copyButton, moveButton, deleteButton])
         buttons.spacing = 12
         buttons.setHuggingPriority(.required, for: .vertical)
 
@@ -103,6 +105,7 @@ final class RootController: NSViewController {
     }
 
     @objc private func copyClicked(_ sender: Any?) { active.copyToOther(sender) }
+    @objc private func deleteClicked(_ sender: Any?) { active.trashSelection(sender) }
     @objc private func moveClicked(_ sender: Any?) { active.moveToOther(sender) }
 
     @objc func toggleSidebar(_ sender: Any?) { sidebar.view.isHidden.toggle() }
