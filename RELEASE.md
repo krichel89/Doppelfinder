@@ -9,10 +9,7 @@ Erste Veröffentlichung: nativer Dateimanager für macOS mit zwei Seiten nebenei
 - Ersetzte Dateien kommen in den Papierkorb, nichts wird ungefragt überschrieben
 
 **Installation**
-1. `Doppelfinder.zip` laden, entpacken und die App in den Ordner „Programme“ legen.
-2. Die App ist nicht von Apple beglaubigt. Deshalb einmalig im Terminal:
-
-       xattr -dr com.apple.quarantine /Applications/Doppelfinder.app
+`Doppelfinder.zip` laden, entpacken und die App in den Ordner „Programme“ legen. Sie ist signiert und von Apple beglaubigt.
 
 **Bekannte Grenzen**
 - Frühe Version, bitte zuerst mit unwichtigen Dateien ausprobieren.

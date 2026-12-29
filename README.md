@@ -17,6 +17,6 @@ Einfacher nativer Dateimanager für macOS mit zwei Seiten nebeneinander (Swift/A
 
 ## Hinweis
 
-Die App ist nicht von Apple beglaubigt. Nach dem Herunterladen einmalig:
+Veröffentlichte Versionen sind signiert und von Apple beglaubigt. Testversionen aus **Actions** sind es nicht. Dort nach dem Herunterladen einmalig:
 
     xattr -dr com.apple.quarantine Doppelfinder.app
