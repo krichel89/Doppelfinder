@@ -2,7 +2,10 @@ name: build
 on:
   push:
     branches: ['**']
+    tags: ['v*']   # z. B. v0.1.11: baut und veröffentlicht
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-15-intel  # baut trotzdem für Apple-Chips; arm64-Maschinen sind oft belegt
@@ -38,7 +41,12 @@ jobs:
           name: Startprobe
           path: start.png
           if-no-files-found: ignore
-      - run: bash build.sh
+      - name: App bauen
+        run: |
+          # Beim Tag v0.1.N zählt N, sonst die laufende Nummer.
+          if [[ "$GITHUB_REF" == refs/tags/v0.1.* ]]; then BUILD_NUMBER="${GITHUB_REF##*.}"; fi
+          export BUILD_NUMBER
+          bash build.sh
         env:
           BUILD_NUMBER: ${{ github.run_number }}
       - run: ditto -c -k --keepParent build/Doppelfinder.app Doppelfinder.zip
@@ -46,3 +54,8 @@ jobs:
         with:
           name: Doppelfinder
           path: Doppelfinder.zip
+      - name: Veröffentlichen
+        if: startsWith(github.ref, 'refs/tags/v0.1.')
+        run: gh release create "$GITHUB_REF_NAME" Doppelfinder.zip --verify-tag --title "Doppelfinder ${GITHUB_REF_NAME#v}" --notes-file RELEASE.md
+        env:
+          GH_TOKEN: ${{ github.token }}

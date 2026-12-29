@@ -3,7 +3,8 @@
 Einfacher nativer Dateimanager für macOS mit zwei Seiten nebeneinander (Swift/AppKit, ohne fremde Bibliotheken).
 
 - Voraussetzung: Mac mit Apple-Chip, macOS 12 oder neuer
-- Fertige App: **Actions** → neuester Lauf → **Artifacts** → `Doppelfinder`
+- Fertige App: [neueste Version](https://github.com/krichel89/Doppelfinder/releases/latest)
+- Testversionen: **Actions** → neuester Lauf → **Artifacts** → `Doppelfinder`
 - Selbst bauen: `bash build.sh` (braucht die Xcode Command Line Tools)
 
 ## Netzwerkfreigaben
