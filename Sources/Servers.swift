@@ -124,6 +124,13 @@ struct Mount {
     let isLocal: Bool
     let remote: RemoteAddress?
 
+    /// Was in den Laufwerkslisten erscheint.
+    var isVisibleVolume: Bool { return path == "/" || path.hasPrefix("/Volumes/") }
+
+    var name: String {
+        return path == "/" ? FileManager.default.displayName(atPath: "/") : (path as NSString).lastPathComponent
+    }
+
     static func current() -> [Mount] {
         var buffer: UnsafeMutablePointer<statfs>?
         let n = getmntinfo_r_np(&buffer, MNT_NOWAIT)

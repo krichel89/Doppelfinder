@@ -2,7 +2,6 @@ name: build
 on:
   push:
     branches: ['**']
-    tags: ['v*']   # z. B. v0.1.11: baut und veröffentlicht
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,43 +41,11 @@ jobs:
           path: start.png
           if-no-files-found: ignore
 
-  # Eigene, frische Maschine: die Testwerkzeuge oben kommen nie an den Schlüssel.
-  app:
-    needs: build
-    runs-on: macos-15-intel
-    timeout-minutes: 300
-    permissions:
-      contents: write
-    env:
-      HAS_CERT: ${{ secrets.MACOS_CERT_P12 != '' }}
-      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v0.1.') }}
-    steps:
-      - uses: actions/checkout@v4
+      # Testversion. Veröffentlicht wird nur, was Cammello signiert hat (veroeffentlichen.yml).
       - name: App bauen
-        run: |
-          # Beim Tag v0.1.N zählt N, sonst die laufende Nummer.
-          BUILD_NUMBER="$GITHUB_RUN_NUMBER"
-          if [ "$IS_RELEASE" = true ]; then BUILD_NUMBER="${GITHUB_REF##*.}"; fi
-          export BUILD_NUMBER
-          bash build.sh
-      - name: Signieren
-        # Testversionen dürfen ohne Schlüssel entstehen, Veröffentlichungen nicht.
-        if: env.HAS_CERT == 'true' || env.IS_RELEASE == 'true'
-        run: bash sign.sh ${{ startsWith(github.ref, 'refs/tags/v0.1.') && 'notarize' || '' }}
-        env:
-          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
-          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+        run: BUILD_NUMBER="$GITHUB_RUN_NUMBER" bash build.sh
       - run: ditto -c -k --keepParent build/Doppelfinder.app Doppelfinder.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Doppelfinder
           path: Doppelfinder.zip
-      - name: Veröffentlichen
-        if: env.IS_RELEASE == 'true'
-        run: gh release create "$GITHUB_REF_NAME" Doppelfinder.zip --verify-tag --title "Doppelfinder ${GITHUB_REF_NAME#v}" --notes-file RELEASE.md
-        env:
-          GH_TOKEN: ${{ github.token }}

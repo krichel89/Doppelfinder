@@ -32,6 +32,47 @@ struct Entry {
 struct Listing {
     let entries: [Entry]
     let freeBytes: Int64?
+    let isLocal: Bool
+}
+
+struct SortOrder: Equatable {
+    var key = "name"
+    var ascending = true
+
+    /// Ordner stehen immer oben; bei Gleichstand entscheidet der Name.
+    func sorted(_ entries: [Entry]) -> [Entry] {
+        return entries.sorted { a, b in
+            if a.isFolder != b.isFolder { return a.isFolder }
+            var order = ComparisonResult.orderedSame
+            switch key {
+            case "date":
+                order = (a.modified ?? .distantPast).compare(b.modified ?? .distantPast)
+            case "size":
+                let x = a.size ?? -1, y = b.size ?? -1
+                order = x < y ? .orderedAscending : (x > y ? .orderedDescending : .orderedSame)
+            case "kind":
+                order = a.kind.localizedStandardCompare(b.kind)
+            default:
+                break
+            }
+            if order == .orderedSame {
+                order = a.name.localizedStandardCompare(b.name)
+                if key != "name" { return order == .orderedAscending }
+            }
+            return order == (ascending ? .orderedAscending : .orderedDescending)
+        }
+    }
+}
+
+enum Places {
+    /// Benutzerordner, Schreibtisch, Dokumente, Downloads, Bilder.
+    static var standard: [URL] {
+        let fm = FileManager.default
+        let folders: [FileManager.SearchPathDirectory] = [
+            .desktopDirectory, .documentDirectory, .downloadsDirectory, .picturesDirectory
+        ]
+        return [fm.homeDirectoryForCurrentUser] + folders.flatMap { fm.urls(for: $0, in: .userDomainMask) }
+    }
 }
 
 enum Files {
@@ -42,12 +83,14 @@ enum Files {
         return URL(fileURLWithPath: String(cString: p), isDirectory: true)
     }
 
-    static func list(_ dir: URL, showHidden: Bool) throws -> Listing {
+    static func list(_ dir: URL, showHidden: Bool, order: SortOrder) throws -> Listing {
         let urls = try FileManager.default.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: Array(Entry.keys),
             options: showHidden ? [] : [.skipsHiddenFiles])
-        let free = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-        return Listing(entries: urls.map { Entry(url: $0) }, freeBytes: free.map { Int64($0) })
+        let volume = try? dir.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeIsLocalKey])
+        return Listing(entries: order.sorted(urls.map { Entry(url: $0) }),
+                       freeBytes: volume?.volumeAvailableCapacity.map { Int64($0) },
+                       isLocal: volume?.volumeIsLocal ?? true)
     }
 
     /// Existiert der Pfad? Erkennt auch kaputte symbolische Links.
@@ -113,13 +156,54 @@ enum Files {
             do {
                 try fm.moveItem(at: temp, to: target)
             } catch {
-                try? fm.moveItem(at: temp, to: url)
-                throw error
+                try restore(temp, to: url, after: error)
             }
         } else {
             try fm.moveItem(at: url, to: target)
         }
         return target
+    }
+}
+
+extension Files {
+    /// Macht einen halben Schritt rückgängig. Klappt auch das nicht, erfährt man, wo die Datei liegt.
+    static func restore(_ temp: URL, to original: URL, after error: Error) throws -> Never {
+        do {
+            try FileManager.default.moveItem(at: temp, to: original)
+        } catch {
+            throw Problem("Das Objekt liegt jetzt versteckt unter \(temp.path)")
+        }
+        throw error
+    }
+
+    /// Vergleicht vor dem Löschen eines Originals: alles da, gleiche Art, gleiche Größe?
+    static func isCompleteCopy(of source: URL, at copy: URL) -> Bool {
+        guard sameShape(source, copy) else { return false }
+        guard isRealFolder(source) else { return true }
+        var readable = true
+        let options: FileManager.DirectoryEnumerationOptions = [.producesRelativePathURLs]
+        guard let list = FileManager.default.enumerator(at: source, includingPropertiesForKeys: nil, options: options,
+                                                        errorHandler: { _, _ in readable = false; return false }) else { return false }
+        for case let item as URL in list {
+            // Metadaten von macOS: ändern sich nebenher oder gehen im Dateisystem auf.
+            let name = item.lastPathComponent
+            if name == ".DS_Store" || name.hasPrefix("._") { continue }
+            let path = item.relativePath
+            if !sameShape(source.appendingPathComponent(path), copy.appendingPathComponent(path)) { return false }
+        }
+        return readable
+    }
+
+    private static func isRealFolder(_ url: URL) -> Bool {
+        let type = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType
+        return type == .typeDirectory
+    }
+
+    private static func sameShape(_ a: URL, _ b: URL) -> Bool {
+        guard let x = try? FileManager.default.attributesOfItem(atPath: a.path),
+              let y = try? FileManager.default.attributesOfItem(atPath: b.path),
+              let type = x[.type] as? FileAttributeType, type == y[.type] as? FileAttributeType else { return false }
+        return type != .typeRegular || (x[.size] as? NSNumber) == (y[.size] as? NSNumber)
     }
 }
 

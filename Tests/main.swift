@@ -80,6 +80,26 @@ r = job.run()
 check(r.cancelled && !Files.exists(stopTarget) && !leftovers(x)
       && (try! fm.contentsOfDirectory(atPath: e.path)).count == 200, "Abbruch lässt Original vollständig und keine Reste")
 
+// Vergleich vor dem Löschen des Originals
+let v1 = dir("vergleich1"), v2 = dir("vergleich2")
+for v in [v1, v2] { file("x.txt", "gleich", in: v); file("y.txt", "auch", in: dir("unter", in: v)) }
+check(Files.isCompleteCopy(of: v1, at: v2), "vollständige Kopie erkannt")
+file(".DS_Store", "egal", in: v1)
+check(Files.isCompleteCopy(of: v1, at: v2), "Metadaten von macOS stören nicht")
+file("y.txt", "auch mehr", in: v1.appendingPathComponent("unter"))
+check(!Files.isCompleteCopy(of: v1, at: v2), "geänderte Datei erkannt")
+file("y.txt", "auch", in: v1.appendingPathComponent("unter"))
+file("neu.txt", "dazu", in: v1)
+check(!Files.isCompleteCopy(of: v1, at: v2), "nachträglich hinzugekommene Datei erkannt")
+
+// Reihenfolge
+let mixed = dir("sortiert")
+for n in ["b10.txt", "B2.txt", "a.txt"] { file(n, String(repeating: "x", count: n.count), in: mixed) }
+_ = dir("zz", in: mixed)
+func names(_ o: SortOrder) -> [String] { return try! Files.list(mixed, showHidden: false, order: o).entries.map { $0.url.lastPathComponent } }
+check(names(SortOrder()) == ["zz", "a.txt", "B2.txt", "b10.txt"], "Ordner oben, Zahlen natürlich sortiert")
+check(names(SortOrder(key: "size", ascending: false)) == ["zz", "b10.txt", "B2.txt", "a.txt"], "nach Größe absteigend")
+
 // Laufwerk selbst nicht bewegen
 r = transfer(other, base.appendingPathComponent("volume"), move: true)
 check(!r.errors.isEmpty && Files.exists(x), "Laufwerk lässt sich nicht bewegen")

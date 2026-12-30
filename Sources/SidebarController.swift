@@ -86,7 +86,6 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
 
     func reload() {
         guard let root = root else { return }
-        let fm = FileManager.default
         let mounts = Mount.current()
         var list: [Row] = [.header("Netzwerk")]
 
@@ -103,15 +102,11 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
         }
 
         list.append(.header("Favoriten"))
-        list.append(.place(fm.homeDirectoryForCurrentUser))
-        let folders: [FileManager.SearchPathDirectory] = [
-            .desktopDirectory, .documentDirectory, .downloadsDirectory, .picturesDirectory
-        ]
-        for f in folders { list += fm.urls(for: f, in: .userDomainMask).map { .place($0) } }
+        list += Places.standard.map { .place($0) }
         for b in root.bookmarks where b.address == nil { list.append(.bookmark(b, connected: true)) }
 
         list.append(.header("Laufwerke"))
-        list += mounts.filter { $0.path == "/" || $0.path.hasPrefix("/Volumes/") }.map { .volume($0) }
+        list += mounts.filter { $0.isVisibleVolume }.map { .volume($0) }
         rows = list
         table.reloadData()
     }
@@ -213,10 +208,9 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
             return cell
         case .found(let s): return iconCell(s.name, symbol("server.rack"), s.address.text)
         case .volume(let m):
-            let name = m.path == "/" ? FileManager.default.displayName(atPath: "/") : (m.path as NSString).lastPathComponent
             // Bei Netzlaufwerken kein Dateisymbol abfragen: ein toter Server würde die App anhalten.
             let icon = m.isLocal ? fileIcon(m.path) : symbol("externaldrive.connected.to.line.below")
-            return iconCell(name, icon, m.remote?.text ?? m.path)
+            return iconCell(m.name, icon, m.remote?.text ?? m.path)
         }
     }
 

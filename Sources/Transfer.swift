@@ -19,7 +19,7 @@ struct TransferResult {
 ///   erscheint erst, wenn die Kopie vollständig ist.
 /// - Ersetztes landet im Papierkorb, es wird nie direkt überschrieben.
 /// - Beim Bewegen auf ein anderes Laufwerk wird das Original erst nach
-///   vollständiger Kopie gelöscht.
+///   vollständiger und verglichener Kopie gelöscht.
 final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
     private let items: [TransferItem]
     private let move: Bool
@@ -53,6 +53,9 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
     }
 
     func run() -> TransferResult {
+        // Der Mac soll bei langen Kopien weder einschlafen noch die App drosseln.
+        let activity = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Dateien kopieren")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
         var result = TransferResult()
         for item in items where needsCopy(item) {
             total += countFiles(item.source)
@@ -105,8 +108,7 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
                 try fm.trashItem(at: item.target, resultingItemURL: nil)
                 try fm.moveItem(at: stage, to: item.target)
             } catch {
-                try? fm.moveItem(at: stage, to: item.source)
-                throw error
+                try Files.restore(stage, to: item.source, after: error)
             }
             return true
         }
@@ -125,6 +127,9 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
             throw error
         }
         if move {
+            guard Files.isCompleteCopy(of: item.source, at: item.target) else {
+                throw Problem("Kopiert, aber das Original weicht inzwischen ab und bleibt deshalb stehen.")
+            }
             do {
                 try fm.removeItem(at: item.source)
             } catch {

@@ -1,5 +1,6 @@
 import AppKit
 import Quartz
+import UniformTypeIdentifiers
 
 /// Eine Seite des Fensters: Navigationsleiste, Dateiliste, Statuszeile.
 final class PaneController: NSViewController, NSTableViewDataSource, NSTableViewDelegate,
@@ -27,6 +28,10 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     private var watcher: DispatchSourceFileSystemObject?
     private var pendingReload: DispatchWorkItem?
     private var loadToken = 0
+    private var isLoading = false
+    private var loadSeconds = 0.0
+    private var isLocal = true
+    private var typeIcons: [String: NSImage] = [:]
 
     private let dates: DateFormatter = {
         let f = DateFormatter()
@@ -228,25 +233,32 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     func reload(selecting: Set<String> = []) {
         pendingReload?.cancel()
         loadToken += 1
+        isLoading = true
         let token = loadToken
         let dir = directory
         let hidden = RootController.showHidden
+        let order = sortOrder
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try Files.list(dir, showHidden: hidden) }
+            let start = Date()
+            let result = Result { try Files.list(dir, showHidden: hidden, order: order) }
+            let seconds = Date().timeIntervalSince(start)
             DispatchQueue.main.async { [weak self] in
                 guard let self = self, token == self.loadToken else { return }
-                self.finishLoading(result, dir: dir, selecting: selecting)
+                self.isLoading = false
+                self.loadSeconds = seconds
+                self.finishLoading(result, dir: dir, order: order, selecting: selecting)
             }
         }
     }
 
-    private func finishLoading(_ result: Result<Listing, Error>, dir: URL, selecting: Set<String>) {
+    private func finishLoading(_ result: Result<Listing, Error>, dir: URL, order: SortOrder, selecting: Set<String>) {
         switch result {
         case .success(let listing):
             let keep = selecting.isEmpty ? Set(selectedEntries().map { $0.url.path }) : selecting
-            entries = listing.entries
+            // Während des Ladens umsortiert? Dann gilt die neue Reihenfolge.
+            entries = order == sortOrder ? listing.entries : sortOrder.sorted(listing.entries)
             freeBytes = listing.freeBytes
-            sortEntries()
+            isLocal = listing.isLocal
             table.reloadData()
             select(keep, scroll: !selecting.isEmpty)
             updateStatus()
@@ -291,37 +303,19 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         // Nicht ständig zurückstellen, sonst bliebe die Liste bei Dauerbetrieb stehen.
         if let p = pendingReload, !p.isCancelled { return }
         let work = DispatchWorkItem { [weak self] in
-            self?.pendingReload = nil
-            self?.reload()
+            guard let self = self else { return }
+            self.pendingReload = nil
+            // Ein laufendes Laden nicht überholen: es käme sonst nie an.
+            if self.isLoading { self.scheduleReload() } else { self.reload() }
         }
         pendingReload = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+        // Große oder langsame Ordner entsprechend seltener neu lesen.
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.4, loadSeconds * 3), execute: work)
     }
 
-    private func sortEntries() {
-        let descriptor = table.sortDescriptors.first
-        let key = descriptor?.key ?? "name"
-        let up = descriptor?.ascending ?? true
-        entries.sort { a, b in
-            if a.isFolder != b.isFolder { return a.isFolder }
-            var order = ComparisonResult.orderedSame
-            switch key {
-            case "date":
-                order = (a.modified ?? .distantPast).compare(b.modified ?? .distantPast)
-            case "size":
-                let x = a.size ?? -1, y = b.size ?? -1
-                order = x < y ? .orderedAscending : (x > y ? .orderedDescending : .orderedSame)
-            case "kind":
-                order = a.kind.localizedStandardCompare(b.kind)
-            default:
-                break
-            }
-            if order == .orderedSame {
-                order = a.name.localizedStandardCompare(b.name)
-                if key != "name" { return order == .orderedAscending }
-            }
-            return up ? order == .orderedAscending : order == .orderedDescending
-        }
+    private var sortOrder: SortOrder {
+        guard let d = table.sortDescriptors.first, let key = d.key else { return SortOrder() }
+        return SortOrder(key: key, ascending: d.ascending)
     }
 
     private func selectedEntries() -> [Entry] {
@@ -408,14 +402,16 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
             navigate(to: folder)
             return
         }
-        for e in chosen where !e.isFolder { NSWorkspace.shared.open(e.url) }
+        let files = chosen.filter { !$0.isFolder }
+        if files.count > 20, root?.confirm("\(files.count) Dateien öffnen?", button: "Öffnen") != true { return }
+        for e in files { NSWorkspace.shared.open(e.url) }
     }
 
     /// Ordner selbst oder Ziel eines Alias/Links auf einen Ordner.
     private func folderBehind(_ e: Entry) -> URL? {
         if e.isFolder { return e.url }
         let isAlias = (try? e.url.resourceValues(forKeys: [.isAliasFileKey]))?.isAliasFile ?? false
-        guard isAlias, let target = try? URL(resolvingAliasFileAt: e.url, options: [.withoutUI]) else { return nil }
+        guard isAlias, let target = try? URL(resolvingAliasFileAt: e.url, options: [.withoutUI, .withoutMounting]) else { return nil }
         return Entry(url: target).isFolder ? target : nil
     }
 
@@ -574,25 +570,22 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     private func fillPlaces() {
         placesMenu.removeAllItems()
         placesMenu.addItem(withTitle: "Orte", action: nil, keyEquivalent: "")
-        let fm = FileManager.default
-        var urls = [fm.homeDirectoryForCurrentUser]
-        let folders: [FileManager.SearchPathDirectory] = [
-            .desktopDirectory, .documentDirectory, .downloadsDirectory, .picturesDirectory
-        ]
-        for f in folders { urls += fm.urls(for: f, in: .userDomainMask) }
-        urls.append(URL(fileURLWithPath: "/Applications", isDirectory: true))
-        urls.forEach(addPlace)
+        for url in Places.standard + [URL(fileURLWithPath: "/Applications", isDirectory: true)] {
+            addPlace(url, FileManager.default.displayName(atPath: url.path), smallIcon(url))
+        }
         placesMenu.addItem(.separator())
-        let volumes = fm.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
-        volumes.forEach(addPlace)
+        for m in Mount.current() where m.isVisibleVolume {
+            let url = URL(fileURLWithPath: m.path, isDirectory: true)
+            // Netzlaufwerke nicht befragen: ein toter Server würde die App anhalten.
+            addPlace(url, m.name, m.isLocal ? smallIcon(url) : typeIcon(.folder))
+        }
     }
 
-    private func addPlace(_ url: URL) {
-        let item = placesMenu.addItem(withTitle: FileManager.default.displayName(atPath: url.path),
-                                      action: #selector(placeChosen(_:)), keyEquivalent: "")
+    private func addPlace(_ url: URL, _ title: String, _ icon: NSImage) {
+        let item = placesMenu.addItem(withTitle: title, action: #selector(placeChosen(_:)), keyEquivalent: "")
         item.target = self
         item.representedObject = url
-        item.image = smallIcon(url)
+        item.image = icon
     }
 
     private func fillOpenWith() {
@@ -613,6 +606,21 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         return icon
     }
 
+    /// Symbol nach Dateityp, ohne die Datei selbst anzufassen.
+    private func typeIcon(_ type: UTType) -> NSImage {
+        if let known = typeIcons[type.identifier] { return known }
+        let icon = NSWorkspace.shared.icon(for: type)
+        icon.size = NSSize(width: 16, height: 16)
+        typeIcons[type.identifier] = icon
+        return icon
+    }
+
+    /// Auf Servern genügt das Symbol des Dateityps; Einzelabfragen würden das Blättern bremsen.
+    private func icon(for e: Entry) -> NSImage {
+        if isLocal { return smallIcon(e.url) }
+        return typeIcon(e.isFolder ? .folder : UTType(filenameExtension: e.url.pathExtension) ?? .data)
+    }
+
     // MARK: Tabelle
 
     func numberOfRows(in tableView: NSTableView) -> Int { return entries.count }
@@ -625,7 +633,7 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         switch key.rawValue {
         case "name":
             cell.textField?.stringValue = e.name
-            cell.imageView?.image = smallIcon(e.url)
+            cell.imageView?.image = icon(for: e)
         case "date": cell.textField?.stringValue = e.modified.map { dates.string(from: $0) } ?? "–"
         case "size": cell.textField?.stringValue = e.size.map { sizeText($0) } ?? "–"
         default: cell.textField?.stringValue = e.kind
@@ -670,7 +678,7 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         let keep = Set(selectedEntries().map { $0.url.path })
-        sortEntries()
+        entries = sortOrder.sorted(entries)
         tableView.reloadData()
         select(keep, scroll: false)
     }

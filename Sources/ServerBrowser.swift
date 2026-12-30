@@ -39,6 +39,8 @@ final class ServerBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDelega
                 if t.scheme.hasPrefix("http"), let txt = s.txtRecordData(),
                    let raw = NetService.dictionary(fromTXTRecord: txt)["path"] {
                     path = String(decoding: raw, as: UTF8.self).split(separator: "/").map(String.init)
+                    // Die Angabe kommt ungeprüft aus dem Netz.
+                    if path.contains(".") || path.contains("..") { continue }
                 }
                 let a = RemoteAddress(scheme: t.scheme, host: host, port: s.port, path: path)
                 if a.shortHost != me, seen.insert(a.shortHost).inserted {

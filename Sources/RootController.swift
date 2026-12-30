@@ -15,6 +15,7 @@ final class RootController: NSViewController {
         }
     }
     var connecting = Set<UUID>() { didSet { sidebar.reload() } }
+    var connectingAddresses = Set<String>()
     var networkMenu: NSMenu? { didSet { fillNetworkMenu() } }
     private(set) var active: PaneController
     private let split = NSSplitView()
@@ -236,6 +237,14 @@ final class RootController: NSViewController {
         alert.messageText = title
         alert.informativeText = text
         alert.runModal()
+    }
+
+    func confirm(_ question: String, button: String) -> Bool {
+        let alert = NSAlert()
+        alert.messageText = question
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Abbrechen").keyEquivalent = "\u{1b}"
+        return alert.runModal() == .alertFirstButtonReturn
     }
 
     func askText(_ title: String, button: String, value: String, selectLength: Int? = nil,

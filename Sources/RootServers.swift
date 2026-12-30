@@ -62,8 +62,12 @@ extension RootController {
             pane.navigate(to: url)
             return
         }
+        // Mehrfachklicks sollen nicht mehrere Anmeldedialoge öffnen.
+        let key = address.share.text
+        guard connectingAddresses.insert(key).inserted else { return }
         ServerConnector.connect(address.share, password: password) { [weak self] outcome in
             guard let self = self else { return }
+            self.connectingAddresses.remove(key)
             if case .mounted(let paths) = outcome {
                 if address.path.isEmpty {
                     // Freigaben wurden im Systemdialog ausgewählt: genau diese merken.
