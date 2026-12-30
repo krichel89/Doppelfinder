@@ -1,0 +1,71 @@
+# Vorlage für XcodeGen: erzeugt daraus das Xcode-Projekt (xcodegen --spec iPad/project.yml).
+name: DoppelfinderPad
+options:
+  bundleIdPrefix: de.krichel
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5"
+    TARGETED_DEVICE_FAMILY: "2"
+    CODE_SIGNING_ALLOWED: "NO"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  DoppelfinderPad:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Assets.xcassets
+      # Gemeinsamer Kern mit der Mac-App
+      - ../Sources/Model.swift
+      - ../Sources/Transfer.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.krichel.doppelfinder.ipad
+        PRODUCT_NAME: Doppelfinder
+        PRODUCT_MODULE_NAME: DoppelfinderPad
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Doppelfinder
+        CFBundleDevelopmentRegion: de
+        CFBundleLocalizations: [de]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        # Eigener Ordner erscheint in der Dateien-App
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
+  Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: DoppelfinderPad
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Doppelfinder.app/Doppelfinder
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  DoppelfinderPad:
+    build:
+      targets:
+        DoppelfinderPad: all
+    test:
+      targets: [Tests]

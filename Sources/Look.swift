@@ -33,3 +33,14 @@ final class PaneSplitView: NSSplitView {
         NSRect(x: rect.maxX - 1, y: rect.minY, width: 1, height: rect.height).fill(using: .sourceOver)
     }
 }
+
+enum Places {
+    /// Benutzerordner, Schreibtisch, Dokumente, Downloads, Bilder.
+    static var standard: [URL] {
+        let fm = FileManager.default
+        let folders: [FileManager.SearchPathDirectory] = [
+            .desktopDirectory, .documentDirectory, .downloadsDirectory, .picturesDirectory
+        ]
+        return [fm.homeDirectoryForCurrentUser] + folders.flatMap { fm.urls(for: $0, in: .userDomainMask) }
+    }
+}

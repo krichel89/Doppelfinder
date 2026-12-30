@@ -64,17 +64,6 @@ struct SortOrder: Equatable {
     }
 }
 
-enum Places {
-    /// Benutzerordner, Schreibtisch, Dokumente, Downloads, Bilder.
-    static var standard: [URL] {
-        let fm = FileManager.default
-        let folders: [FileManager.SearchPathDirectory] = [
-            .desktopDirectory, .documentDirectory, .downloadsDirectory, .picturesDirectory
-        ]
-        return [fm.homeDirectoryForCurrentUser] + folders.flatMap { fm.urls(for: $0, in: .userDomainMask) }
-    }
-}
-
 enum Files {
     /// Löst symbolische Links vollständig auf.
     static func real(_ url: URL) -> URL {
@@ -165,7 +154,29 @@ enum Files {
     }
 }
 
+/// Was passiert, wenn ein Objekt in einen Ordner soll.
+enum Placement {
+    case alreadyThere
+    case insideItself
+    case free(URL)
+    case taken(URL)
+}
+
 extension Files {
+    static func placement(of source: URL, in folder: URL, move: Bool, taken: Set<String>) -> Placement {
+        let isLink = (try? source.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink ?? false
+        if !isLink, isInside(folder, source) { return .insideItself }
+        let home = identity(real(source.deletingLastPathComponent()))
+        let sameFolder = home != nil && home == identity(real(folder))
+        if sameFolder && move { return .alreadyThere }
+        let target = folder.appendingPathComponent(source.lastPathComponent)
+        // Gleicher Ordner oder zwei gleichnamige Quellen: immer beide behalten.
+        if sameFolder || taken.contains(target.path.lowercased()) {
+            return .free(freeName(for: target, isFolder: Entry(url: source).isFolder, taken: taken))
+        }
+        return exists(target) ? .taken(target) : .free(target)
+    }
+
     /// Macht einen halben Schritt rückgängig. Klappt auch das nicht, erfährt man, wo die Datei liegt.
     static func restore(_ temp: URL, to original: URL, after error: Error) throws -> Never {
         do {

@@ -33,6 +33,13 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
     /// Wird aus dem Hintergrund aufgerufen: fertig, gesamt, aktueller Name.
     var onProgress: (@Sendable (Int, Int, String) -> Void)?
 
+    /// Wohin Ersetztes kommt. Am Mac immer in den Papierkorb.
+    var discard: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    /// Auch auf demselben Datenträger kopieren und dann löschen (iPad: zwischen getrennten Bereichen).
+    var alwaysCopies = false
+    /// Umschließt jeden Schritt, z. B. um Dateien aus der Cloud erst laden zu lassen.
+    var coordinate: ((TransferItem, () throws -> Bool) throws -> Bool)?
+
     init(items: [TransferItem], move: Bool) {
         self.items = items
         self.move = move
@@ -63,7 +70,13 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
         for item in items {
             if isCancelled { break }
             do {
-                if try perform(item) { result.done.append(item.target) }
+                let done: Bool
+                if let coordinate = coordinate {
+                    done = try coordinate(item) { try self.perform(item) }
+                } else {
+                    done = try perform(item)
+                }
+                if done { result.done.append(item.target) }
             } catch {
                 result.errors.append("\(item.source.lastPathComponent): \(error.localizedDescription)")
             }
@@ -73,7 +86,7 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
     }
 
     private func needsCopy(_ item: TransferItem) -> Bool {
-        return !move || !Files.sameVolume(item.source, folder(of: item))
+        return !move || alwaysCopies || !Files.sameVolume(item.source, folder(of: item))
     }
 
     private func folder(of item: TransferItem) -> URL {
@@ -105,7 +118,7 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
             let stage = stageURL(for: item)
             try fm.moveItem(at: item.source, to: stage)
             do {
-                try fm.trashItem(at: item.target, resultingItemURL: nil)
+                try discard(item.target)
                 try fm.moveItem(at: stage, to: item.target)
             } catch {
                 try Files.restore(stage, to: item.source, after: error)
@@ -120,7 +133,7 @@ final class TransferJob: NSObject, FileManagerDelegate, @unchecked Sendable {
                 if Files.exists(stage) { try? fm.removeItem(at: stage) }
                 return false
             }
-            if item.replace { try fm.trashItem(at: item.target, resultingItemURL: nil) }
+            if item.replace { try discard(item.target) }
             try fm.moveItem(at: stage, to: item.target)
         } catch {
             if Files.exists(stage) { try? fm.removeItem(at: stage) }

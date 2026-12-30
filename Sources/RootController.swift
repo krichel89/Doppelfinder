@@ -156,26 +156,16 @@ final class RootController: NSViewController {
         var items: [TransferItem] = []
         var taken = Set<String>()
         var forAll: Choice?
-        let folderID = Files.identity(Files.real(folder))
-
         for source in sources {
-            let isFolder = Entry(url: source).isFolder
-            let isSymlink = (try? source.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink ?? false
-            if !isSymlink, Files.isInside(folder, source) {
+            let target: URL
+            var replace = false
+            switch Files.placement(of: source, in: folder, move: move, taken: taken) {
+            case .alreadyThere: continue
+            case .insideItself:
                 showError("Nicht möglich", "„\(source.lastPathComponent)“ kann nicht in sich selbst gelegt werden.")
                 return nil
-            }
-            let sameFolder = folderID != nil
-                && Files.identity(Files.real(source.deletingLastPathComponent())) == folderID
-            if sameFolder && move { continue }
-
-            var target = folder.appendingPathComponent(source.lastPathComponent)
-            var replace = false
-            let clash = taken.contains(target.path.lowercased())
-            if sameFolder || clash {
-                // Gleicher Ordner oder zwei gleichnamige Quellen: immer beide behalten.
-                target = Files.freeName(for: target, isFolder: isFolder, taken: taken)
-            } else if Files.exists(target) {
+            case .free(let url): target = url
+            case .taken(let url):
                 var choice = forAll
                 if choice == nil {
                     let answer = askConflict(source, folder: folder, several: sources.count > 1)
@@ -183,8 +173,8 @@ final class RootController: NSViewController {
                     if answer.forAll { forAll = answer.choice }
                 }
                 switch choice ?? .cancel {
-                case .both: target = Files.freeName(for: target, isFolder: isFolder, taken: taken)
-                case .replace: replace = true
+                case .both: target = Files.freeName(for: url, isFolder: Entry(url: source).isFolder, taken: taken)
+                case .replace: target = url; replace = true
                 case .skip: continue
                 case .cancel: return nil
                 }
