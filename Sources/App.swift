@@ -31,6 +31,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         w.makeKeyAndOrderFront(nil)
         root.windowIsReady()
         NSApp.activate(ignoringOtherApps: true)
+        checkForUpdatesDaily()
+    }
+
+    // MARK: Updates
+
+    private static let checkKey = "updateCheckOff", dateKey = "updateCheckDate", skipKey = "updateSkip"
+
+    private var version: String {
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    }
+
+    private func checkForUpdatesDaily() {
+        let store = UserDefaults.standard
+        guard !store.bool(forKey: AppDelegate.checkKey) else { return }
+        if let last = store.object(forKey: AppDelegate.dateKey) as? Date,
+           (0..<86_400).contains(Date().timeIntervalSince(last)) { return }
+        Updates.latest { [weak self] found in
+            guard let self = self, let found = found else { return }     // ohne Netz still bleiben
+            store.set(Date(), forKey: AppDelegate.dateKey)
+            if Updates.isNewer(found, than: self.version), found != store.string(forKey: AppDelegate.skipKey),
+               !self.root.isBusy, NSApp.modalWindow == nil {
+                self.offer(found, canSkip: true)
+            }
+        }
+    }
+
+    @objc private func checkForUpdates(_ sender: Any?) {
+        Updates.latest { [weak self] found in
+            guard let self = self else { return }
+            guard let found = found else {
+                self.root.showError("Keine Auskunft zu Updates", "GitHub ist gerade nicht erreichbar.")
+                return
+            }
+            if Updates.isNewer(found, than: self.version) {
+                self.offer(found, canSkip: false)
+            } else {
+                self.root.showInfo("Doppelfinder ist aktuell", "Installiert: \(self.version), veröffentlicht: \(found)")
+            }
+        }
+    }
+
+    private func offer(_ found: String, canSkip: Bool) {
+        let alert = NSAlert()
+        alert.messageText = "Doppelfinder \(found) ist da"
+        alert.informativeText = "Installiert ist \(version)."
+        alert.addButton(withTitle: "Zur Download-Seite")
+        alert.addButton(withTitle: "Später").keyEquivalent = "\u{1b}"
+        if canSkip { alert.addButton(withTitle: "Diese Version überspringen") }
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: NSWorkspace.shared.open(Updates.page)
+        case .alertThirdButtonReturn: UserDefaults.standard.set(found, forKey: AppDelegate.skipKey)
+        default: break
+        }
+    }
+
+    @objc private func toggleUpdateCheck(_ sender: Any?) {
+        let store = UserDefaults.standard
+        store.set(!store.bool(forKey: AppDelegate.checkKey), forKey: AppDelegate.checkKey)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { return true }
@@ -50,6 +108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggleHidden(_ sender: Any?) { root.toggleHidden(sender) }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleUpdateCheck(_:)) {
+            item.state = UserDefaults.standard.bool(forKey: AppDelegate.checkKey) ? .off : .on
+        }
         if item.action == #selector(toggleHidden(_:)) { item.state = RootController.showHidden ? .on : .off }
         return true
     }
@@ -62,6 +123,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let app = add("Doppelfinder", to: bar)
         item(app, "Über Doppelfinder", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        item(app, "Nach Updates suchen …", #selector(checkForUpdates(_:))).target = self
+        item(app, "Täglich automatisch suchen", #selector(toggleUpdateCheck(_:))).target = self
         app.addItem(.separator())
         item(app, "Doppelfinder ausblenden", #selector(NSApplication.hide(_:)), "h")
         item(app, "Andere ausblenden", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
@@ -91,6 +154,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         item(edit, "Pfad kopieren", #selector(PaneController.copyPath(_:)), "c", [.command, .option])
 
         let look = add("Darstellung", to: bar)
+        item(look, "Als Liste", #selector(PaneController.showAsList(_:)), "1", [.command, .option])
+        item(look, "Als Symbole", #selector(PaneController.showAsIcons(_:)), "2", [.command, .option])
+        let sort = NSMenu(title: "Sortieren nach")
+        for (i, title) in ["Name", "Änderungsdatum", "Größe", "Art"].enumerated() {
+            item(sort, title, #selector(PaneController.sortByMenu(_:))).tag = i
+        }
+        item(look, "Sortieren nach", nil).submenu = sort
+        look.addItem(.separator())
+        item(look, "Größere Schrift", #selector(RootController.largerFont(_:)), "+").target = root
+        item(look, "Kleinere Schrift", #selector(RootController.smallerFont(_:)), "-").target = root
+        item(look, "Normale Schrift", #selector(RootController.normalFont(_:)), "0").target = root
+        look.addItem(.separator())
         let hidden = item(look, "Versteckte Dateien", #selector(toggleHidden(_:)), ".", [.command, .shift])
         hidden.target = self
         item(look, "Neu laden", #selector(PaneController.reloadNow(_:)), "r")
@@ -103,6 +178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         item(go, "Vorwärts", #selector(PaneController.goForward(_:)), "ä")
         item(go, "Übergeordneter Ordner", #selector(PaneController.goUp(_:)), up)
         item(go, "Auswahl öffnen", #selector(PaneController.openSelection(_:)), down)
+        go.addItem(.separator())
+        item(go, "Zuletzt besucht …", #selector(PaneController.showHistory(_:)), "l")
+        item(go, "Verlauf löschen", #selector(RootController.clearHistory(_:))).target = root
         go.addItem(.separator())
         item(go, "Gleicher Ordner wie andere Seite", #selector(PaneController.showSameAsOther(_:)), "g", [.command, .option])
         item(go, "Gehe zum Ordner …", #selector(PaneController.goToFolder(_:)), "g", [.command, .shift])
@@ -119,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @discardableResult
-    private func item(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String = "",
+    private func item(_ menu: NSMenu, _ title: String, _ action: Selector?, _ key: String = "",
                       _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
         i.keyEquivalentModifierMask = mods

@@ -116,6 +116,18 @@ file("belegt.txt", "belegt", in: a)
 check((try? Files.rename(a.appendingPathComponent("belegt.txt"), to: "bild.TXT")) == nil
       && text(a.appendingPathComponent("Bild.txt")) == "neu", "umbenennen überschreibt nichts")
 
+// Updateprüfung
+check(Updates.isNewer("0.1.10", than: "0.1.9") && Updates.isNewer("v0.2", than: "0.1.99"), "neuere Version erkannt")
+check(!Updates.isNewer("0.1.16", than: "0.1.16") && !Updates.isNewer("0.1.9", than: "0.1.10")
+      && !Updates.isNewer("kaputt", than: "0.1") && !Updates.isNewer("0.1.x", than: "0.1.1"), "gleiche, ältere und ungültige Version")
+var answer: String??
+Updates.latest { answer = .some($0) }
+let limit = Date().addingTimeInterval(20)
+while answer == nil, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+if let found = answer ?? nil {
+    check(Updates.isNewer(found, than: "0.1.14"), "neueste Version bei GitHub: \(found)")
+} else { print("ohne    GitHub nicht erreichbar, nicht geprüft") }
+
 // Netzwerkadressen
 func parsed(_ s: String, _ scheme: String = "smb") -> String? { return RemoteAddress.parse(s, defaultScheme: scheme)?.address.text }
 check(parsed("nas/fotos") == "smb://nas/fotos", "Adresse: kurz")

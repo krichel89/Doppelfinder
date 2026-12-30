@@ -227,14 +227,15 @@ struct Bookmark: Codable, Equatable {
 }
 
 enum BookmarkStore {
-    private static let key = "bookmarks"
+    static let bookmarks = "bookmarks"
+    static let history = "history"
 
-    static func load() -> [Bookmark] {
+    static func load(_ key: String = bookmarks) -> [Bookmark] {
         guard let data = UserDefaults.standard.data(forKey: key) else { return [] }
         return (try? JSONDecoder().decode([Bookmark].self, from: data)) ?? []
     }
 
-    static func save(_ list: [Bookmark]) {
+    static func save(_ list: [Bookmark], as key: String = bookmarks) {
         if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: key) }
     }
 }

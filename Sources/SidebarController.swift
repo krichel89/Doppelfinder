@@ -22,7 +22,6 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
         table.addTableColumn(column)
         table.headerView = nil
         table.style = .sourceList
-        table.rowHeight = 24
         table.selectionHighlightStyle = .none
         table.refusesFirstResponder = true      // Tastatur bleibt bei der Dateiliste
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
@@ -64,8 +63,14 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
         view = container
     }
 
+    func applyFontSize() {
+        table.rowHeight = Look.rowHeight + 2
+        table.reloadData()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        applyFontSize()
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
                      NSWorkspace.didRenameVolumeNotification] {
@@ -216,7 +221,7 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
 
     private func fileIcon(_ path: String) -> NSImage {
         let icon = NSWorkspace.shared.icon(forFile: path)
-        icon.size = NSSize(width: 18, height: 18)
+        icon.size = NSSize(width: Look.smallIcon + 2, height: Look.smallIcon + 2)
         return icon
     }
 
@@ -228,7 +233,7 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
     private func textCell(_ title: String, header: Bool) -> NSTableCellView {
         let cell = NSTableCellView()
         let text = NSTextField(labelWithString: title)
-        text.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: header ? .semibold : .regular)
+        text.font = .systemFont(ofSize: Look.size - 2, weight: header ? .semibold : .regular)
         text.textColor = header ? .secondaryLabelColor : .tertiaryLabelColor
         place(text, in: cell, after: cell.leadingAnchor)
         return cell
@@ -243,10 +248,12 @@ final class SidebarController: NSViewController, NSTableViewDataSource, NSTableV
         NSLayoutConstraint.activate([
             icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
             icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 18),
-            icon.heightAnchor.constraint(equalToConstant: 18)
+            icon.widthAnchor.constraint(equalToConstant: Look.smallIcon + 2),
+            icon.heightAnchor.constraint(equalToConstant: Look.smallIcon + 2)
         ])
-        place(NSTextField(labelWithString: title), in: cell, after: icon.trailingAnchor)
+        let text = NSTextField(labelWithString: title)
+        text.font = Look.font
+        place(text, in: cell, after: icon.trailingAnchor)
         cell.toolTip = tip
         return cell
     }

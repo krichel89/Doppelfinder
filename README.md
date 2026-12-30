@@ -15,6 +15,12 @@ Einfacher nativer Dateimanager für macOS mit zwei Seiten nebeneinander (Swift/A
 - Möglich sind SMB, NFS, WebDAV, AFP und FTP, soweit macOS sie einbinden kann.
 - Kennwörter speichert Doppelfinder nicht, das übernimmt der Schlüsselbund.
 
+## Ansicht
+
+- **⌥⌘1** Liste, **⌥⌘2** Symbole mit Vorschau. Nach dem Start ist es immer die Liste.
+- **⌘L** zuletzt besuchte Ordner, **⌘+**, **⌘-** und **⌘0** Schriftgröße.
+- Einmal am Tag fragt die App bei GitHub nach einer neuen Version. Abschalten: Menü „Doppelfinder“.
+
 ## Hinweis
 
 Veröffentlichte Versionen sind signiert und von Apple beglaubigt. Testversionen aus **Actions** sind es nicht. Dort nach dem Herunterladen einmalig:

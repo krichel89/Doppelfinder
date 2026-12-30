@@ -1,11 +1,12 @@
 Nativer Dateimanager für macOS mit zwei Seiten nebeneinander.
 
-**Neu in 0.1.16**
-- Beim Bewegen auf ein anderes Laufwerk wird die Kopie mit dem Original verglichen, bevor das Original gelöscht wird
-- Der Mac schläft während langer Kopien nicht mehr ein
-- Schneller in großen Ordnern und auf Netzlaufwerken; die Liste bleibt auch aktuell, während gerade viel hineinkopiert wird
-- Mehrfachklicks auf einen gefundenen Server öffnen nur noch einen Anmeldedialog
-- Rückfrage, bevor mehr als 20 Dateien auf einmal geöffnet werden
+**Neu**
+- Breiterer Trenner: die beiden Seiten sind klar als zwei Fenster zu erkennen
+- Symbolansicht mit Vorschaubildern (⌥⌘2), die Liste bleibt der Standard (⌥⌘1)
+- „Zuletzt“: Aufklappliste der besuchten Ordner (⌘L), verbindet Freigaben bei Bedarf wieder
+- Schriftgröße einstellbar (⌘+, ⌘-, ⌘0)
+- Tägliche Updateprüfung mit Link zur Download-Seite, abschaltbar im Menü „Doppelfinder“
+- Der Pfad hat eine eigene Zeile
 
 **Voraussetzung:** Mac mit Apple-Chip, macOS 12 oder neuer
 

@@ -10,12 +10,23 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     weak var root: RootController?
 
     private(set) var directory: URL
-    private var entries: [Entry] = []
+    private(set) var entries: [Entry] = []
     private var freeBytes: Int64?
     private var backStack: [URL] = []
     private var forwardStack: [URL] = []
 
     private let table = FileTable()
+    private let tableScroll = NSScrollView()
+    let grid = FileGrid()
+    private let gridScroll = NSScrollView()
+    let previews = NSCache<NSString, NSImage>()
+    /// Jede Seite beginnt nach dem Start mit der Liste.
+    private(set) var showsIcons = false
+    private let modeSwitch = NSSegmentedControl()
+    private var historyButton = NSButton()
+    private var historyPopover: NSPopover?
+    private var recorded: String?
+    private var pathHeight: NSLayoutConstraint?
     private let pathControl = NSPathControl()
     private let places = NSPopUpButton(frame: .zero, pullsDown: true)
     private let placesMenu = NSMenu()
@@ -75,49 +86,78 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         pathControl.setContentHuggingPriority(.defaultLow, for: .horizontal)
         pathControl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let bar = NSStackView(views: [backButton, forwardButton, upButton, places, pathControl])
+        historyButton = NSButton(title: "Zuletzt", target: self, action: #selector(showHistory(_:)))
+        historyButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
+        historyButton.imagePosition = .imageTrailing
+        historyButton.bezelStyle = .texturedRounded
+        historyButton.toolTip = "Zuletzt besuchte Ordner (⌘L)"
+
+        modeSwitch.segmentCount = 2
+        for (i, (symbol, tip)) in [("list.bullet", "Als Liste"), ("square.grid.2x2", "Als Symbole")].enumerated() {
+            modeSwitch.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: tip), forSegment: i)
+            modeSwitch.setToolTip(tip, forSegment: i)
+        }
+        modeSwitch.selectedSegment = 0
+        modeSwitch.target = self
+        modeSwitch.action = #selector(modeSwitched(_:))
+
+        let gap = NSView()
+        gap.setContentHuggingPriority(NSLayoutConstraint.Priority(1), for: .horizontal)
+        let bar = NSStackView(views: [backButton, forwardButton, upButton, historyButton, places, gap, modeSwitch])
         bar.orientation = .horizontal
         bar.spacing = 6
-        bar.edgeInsets = NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 8)
+        bar.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
 
         setUpTable()
-        let scroll = NSScrollView()
-        scroll.documentView = table
-        scroll.hasVerticalScroller = true
-        scroll.hasHorizontalScroller = true
-        scroll.autohidesScrollers = true
+        setUpGrid()
+        grid.actions = table.actions
+        grid.menu = table.menu
+        for (scroll, content) in [(tableScroll, table), (gridScroll, grid)] as [(NSScrollView, NSView)] {
+            scroll.documentView = content
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+        }
+        tableScroll.hasHorizontalScroller = true
+        gridScroll.isHidden = true
 
         marker.boxType = .custom
         marker.borderWidth = 0
         marker.titlePosition = .noTitle
         marker.contentViewMargins = .zero
 
-        status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         status.textColor = .secondaryLabelColor
         status.alignment = .center
         status.lineBreakMode = .byTruncatingTail
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let container = NSView(frame: NSRect(x: 0, y: 0, width: 550, height: 600))
-        for v in [marker, bar, scroll, status] as [NSView] {
+        for v in [marker, bar, pathControl, tableScroll, gridScroll, status] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(v)
-            v.leadingAnchor.constraint(equalTo: container.leadingAnchor).isActive = true
-            v.trailingAnchor.constraint(equalTo: container.trailingAnchor).isActive = true
+            let inset: CGFloat = v === pathControl ? 6 : 0
+            v.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: inset).isActive = true
+            v.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -inset).isActive = true
         }
+        let height = pathControl.heightAnchor.constraint(equalToConstant: 22)
+        pathHeight = height
         NSLayoutConstraint.activate([
-            container.widthAnchor.constraint(greaterThanOrEqualToConstant: 320),
+            container.widthAnchor.constraint(greaterThanOrEqualToConstant: 380),
             marker.topAnchor.constraint(equalTo: container.topAnchor),
             marker.heightAnchor.constraint(equalToConstant: 3),
             bar.topAnchor.constraint(equalTo: marker.bottomAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 36),
-            scroll.topAnchor.constraint(equalTo: bar.bottomAnchor),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 150),
-            status.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
+            bar.heightAnchor.constraint(equalToConstant: 34),
+            pathControl.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            height,
+            tableScroll.topAnchor.constraint(equalTo: pathControl.bottomAnchor, constant: 3),
+            tableScroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 150),
+            gridScroll.topAnchor.constraint(equalTo: tableScroll.topAnchor),
+            gridScroll.bottomAnchor.constraint(equalTo: tableScroll.bottomAnchor),
+            status.topAnchor.constraint(equalTo: tableScroll.bottomAnchor, constant: 4),
             status.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4)
         ])
         view = container
         setActive(false)
+        applyFontSize()
     }
 
     override func viewDidLoad() {
@@ -148,7 +188,6 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
             table.addTableColumn(c)
         }
         table.style = .fullWidth
-        table.rowHeight = 22
         table.usesAlternatingRowBackgroundColors = true
         table.allowsMultipleSelection = true
         table.allowsColumnReordering = true
@@ -165,14 +204,17 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         if table.sortDescriptors.isEmpty {
             table.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
         }
-        table.onFocus = { [weak self] in
+        table.actions.onFocus = { [weak self] in
             guard let self = self else { return }
             self.root?.activate(self)
         }
-        table.onTab = { [weak self] in self?.root?.switchPane() }
-        table.onReturn = { [weak self] in self?.renameSelection(nil) }
-        table.onDelete = { [weak self] in self?.trashSelection(nil) }
-        table.onSpace = { [weak self] in self?.togglePreview(nil) }
+        table.actions.onTab = { [weak self] in self?.root?.switchPane() }
+        table.actions.onReturn = { [weak self] in self?.renameSelection(nil) }
+        table.actions.onDelete = { [weak self] in self?.trashSelection(nil) }
+        table.actions.onSpace = { [weak self] in self?.togglePreview(nil) }
+
+        table.actions.onOpen = { [weak self] in self?.openSelection(nil) }
+        table.actions.onSelect = { [weak self] in self?.selectionChanged() }
 
         openWithMenu.delegate = self
         let m = NSMenu()
@@ -202,7 +244,87 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     }
 
     func focus() {
-        view.window?.makeFirstResponder(table)
+        view.window?.makeFirstResponder(showsIcons ? grid : table)
+    }
+
+    // MARK: Ansicht
+
+    @objc private func modeSwitched(_ sender: Any?) { setIcons(modeSwitch.selectedSegment == 1) }
+    @objc func showAsList(_ sender: Any?) { setIcons(false) }
+    @objc func showAsIcons(_ sender: Any?) { setIcons(true) }
+
+    func setIcons(_ on: Bool) {
+        modeSwitch.selectedSegment = on ? 1 : 0
+        if on != showsIcons {
+            let keep = Set(selectedURLs.map { $0.path })
+            showsIcons = on
+            tableScroll.isHidden = on
+            gridScroll.isHidden = !on
+            reloadView()
+            select(keep, scroll: true)
+        }
+        focus()
+    }
+
+    /// Spalten zum Sortieren, in der Reihenfolge des Menüs.
+    static let sortKeys = ["name", "date", "size", "kind"]
+
+    /// Wählt man dieselbe Reihenfolge noch einmal, dreht sie sich um.
+    @objc func sortByMenu(_ sender: NSMenuItem) {
+        guard PaneController.sortKeys.indices.contains(sender.tag) else { return }
+        let key = PaneController.sortKeys[sender.tag]
+        let now = sortOrder
+        let up = now.key == key ? !now.ascending : (key == "name" || key == "kind")
+        table.sortDescriptors = [NSSortDescriptor(key: key, ascending: up)]
+    }
+
+    func applyFontSize() {
+        table.rowHeight = Look.rowHeight
+        pathControl.font = Look.font
+        pathHeight?.constant = Look.rowHeight
+        status.font = Look.smallFont
+        fitGrid()
+        let keep = Set(selectedURLs.map { $0.path })
+        reloadView()
+        select(keep, scroll: false)
+    }
+
+    private func reloadView() {
+        if showsIcons { grid.reloadData() } else { table.reloadData() }
+    }
+
+    private var selectedRows: IndexSet {
+        return showsIcons ? grid.selectionIndexes : table.selectedRowIndexes
+    }
+
+    func selectionChanged() {
+        updateStatus()
+        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
+            panel.reloadData()
+        }
+    }
+
+    // MARK: Zuletzt besucht
+
+    @objc func showHistory(_ sender: Any?) {
+        focus()
+        if let open = historyPopover, open.isShown {
+            open.close()
+            return
+        }
+        guard let root = root else { return }
+        let here = Bookmark.forFolder(directory, in: Mount.current())
+        let items = root.history.filter { b in here.map { !b.isSamePlace(as: $0) } ?? true }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = HistoryController(items: items) { [weak self, weak popover] b in
+            popover?.close()
+            guard let self = self else { return }
+            self.focus()
+            self.root?.openVisit(b, in: self)
+        }
+        historyPopover = popover
+        popover.show(relativeTo: historyButton.bounds, of: historyButton, preferredEdge: .maxY)
     }
 
     // MARK: Navigation und Laden
@@ -223,7 +345,7 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         backButton.isEnabled = !backStack.isEmpty
         forwardButton.isEnabled = !forwardStack.isEmpty
         entries = []
-        table.reloadData()
+        reloadView()
         status.stringValue = "Lädt …"
         watch(url)
         reload(selecting: selecting)
@@ -259,7 +381,11 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
             entries = order == sortOrder ? listing.entries : sortOrder.sorted(listing.entries)
             freeBytes = listing.freeBytes
             isLocal = listing.isLocal
-            table.reloadData()
+            if recorded != dir.path {
+                recorded = dir.path
+                root?.recordVisit(dir)
+            }
+            reloadView()
             select(keep, scroll: !selecting.isEmpty)
             updateStatus()
         case .failure(let error):
@@ -273,7 +399,7 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
                 return
             }
             entries = []
-            table.reloadData()
+            reloadView()
             status.stringValue = error.localizedDescription
         }
     }
@@ -281,8 +407,17 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     private func select(_ paths: Set<String>, scroll: Bool) {
         var rows = IndexSet()
         for (i, e) in entries.enumerated() where paths.contains(e.url.path) { rows.insert(i) }
-        table.selectRowIndexes(rows, byExtendingSelection: false)
-        if scroll, let first = rows.first { table.scrollRowToVisible(first) }
+        if showsIcons {
+            grid.layoutSubtreeIfNeeded()
+            grid.selectionIndexes = rows
+            if scroll, let first = rows.first {
+                grid.scrollToItems(at: [IndexPath(item: first, section: 0)], scrollPosition: .nearestHorizontalEdge)
+            }
+            updateStatus()
+        } else {
+            table.selectRowIndexes(rows, byExtendingSelection: false)
+            if scroll, let first = rows.first { table.scrollRowToVisible(first) }
+        }
     }
 
     /// Beobachtet den Ordner und lädt bei Änderungen verzögert neu.
@@ -319,7 +454,7 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     }
 
     private func selectedEntries() -> [Entry] {
-        return table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0] : nil }
+        return selectedRows.compactMap { $0 < entries.count ? entries[$0] : nil }
     }
 
     var selectedURLs: [URL] { return selectedEntries().map { $0.url } }
@@ -543,8 +678,14 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     // MARK: Menüs
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let n = table.selectedRowIndexes.count
+        let n = selectedRows.count
         switch item.action {
+        case #selector(showAsList(_:)), #selector(showAsIcons(_:)):
+            item.state = (item.action == #selector(showAsIcons(_:))) == showsIcons ? .on : .off
+            return true
+        case #selector(sortByMenu(_:)):
+            item.state = PaneController.sortKeys.firstIndex(of: sortOrder.key) == item.tag ? .on : .off
+            return true
         case #selector(openSelection(_:)), #selector(togglePreview(_:)), #selector(copy(_:)):
             return n > 0
         case #selector(copyToOther(_:)), #selector(moveToOther(_:)), #selector(trashSelection(_:)):
@@ -600,25 +741,27 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         }
     }
 
-    private func smallIcon(_ url: URL) -> NSImage {
+    private func smallIcon(_ url: URL, side: CGFloat = 16) -> NSImage {
         let icon = NSWorkspace.shared.icon(forFile: url.path)
-        icon.size = NSSize(width: 16, height: 16)
+        icon.size = NSSize(width: side, height: side)
         return icon
     }
 
     /// Symbol nach Dateityp, ohne die Datei selbst anzufassen.
-    private func typeIcon(_ type: UTType) -> NSImage {
-        if let known = typeIcons[type.identifier] { return known }
-        let icon = NSWorkspace.shared.icon(for: type)
-        icon.size = NSSize(width: 16, height: 16)
-        typeIcons[type.identifier] = icon
+    private func typeIcon(_ type: UTType, side: CGFloat = 16) -> NSImage {
+        let key = "\(type.identifier)@\(side)"
+        if let known = typeIcons[key] { return known }
+        let original = NSWorkspace.shared.icon(for: type)
+        let icon = (original.copy() as? NSImage) ?? original
+        icon.size = NSSize(width: side, height: side)
+        typeIcons[key] = icon
         return icon
     }
 
     /// Auf Servern genügt das Symbol des Dateityps; Einzelabfragen würden das Blättern bremsen.
-    private func icon(for e: Entry) -> NSImage {
-        if isLocal { return smallIcon(e.url) }
-        return typeIcon(e.isFolder ? .folder : UTType(filenameExtension: e.url.pathExtension) ?? .data)
+    func icon(for e: Entry, side: CGFloat) -> NSImage {
+        if isLocal { return smallIcon(e.url, side: side) }
+        return typeIcon(e.isFolder ? .folder : UTType(filenameExtension: e.url.pathExtension) ?? .data, side: side)
     }
 
     // MARK: Tabelle
@@ -628,12 +771,14 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let column = tableColumn, row < entries.count else { return nil }
         let key = column.identifier
-        let cell = (tableView.makeView(withIdentifier: key, owner: nil) as? NSTableCellView) ?? makeCell(key)
+        // Die Schriftgröße gehört zur Kennung, damit keine alten Zellen wiederkommen.
+        let id = NSUserInterfaceItemIdentifier("\(key.rawValue)@\(Look.size)")
+        let cell = (tableView.makeView(withIdentifier: id, owner: nil) as? NSTableCellView) ?? makeCell(key, id)
         let e = entries[row]
         switch key.rawValue {
         case "name":
             cell.textField?.stringValue = e.name
-            cell.imageView?.image = icon(for: e)
+            cell.imageView?.image = icon(for: e, side: Look.smallIcon)
         case "date": cell.textField?.stringValue = e.modified.map { dates.string(from: $0) } ?? "–"
         case "size": cell.textField?.stringValue = e.size.map { sizeText($0) } ?? "–"
         default: cell.textField?.stringValue = e.kind
@@ -642,10 +787,11 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
         return cell
     }
 
-    private func makeCell(_ key: NSUserInterfaceItemIdentifier) -> NSTableCellView {
+    private func makeCell(_ key: NSUserInterfaceItemIdentifier, _ id: NSUserInterfaceItemIdentifier) -> NSTableCellView {
         let cell = NSTableCellView()
-        cell.identifier = key
+        cell.identifier = id
         let text = NSTextField(labelWithString: "")
+        text.font = Look.font
         text.lineBreakMode = .byTruncatingMiddle
         text.translatesAutoresizingMaskIntoConstraints = false
         text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -660,8 +806,8 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
             NSLayoutConstraint.activate([
                 image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
                 image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-                image.widthAnchor.constraint(equalToConstant: 16),
-                image.heightAnchor.constraint(equalToConstant: 16)
+                image.widthAnchor.constraint(equalToConstant: Look.smallIcon),
+                image.heightAnchor.constraint(equalToConstant: Look.smallIcon)
             ])
             lead = image.trailingAnchor
         } else {
@@ -679,16 +825,11 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         let keep = Set(selectedEntries().map { $0.url.path })
         entries = sortOrder.sorted(entries)
-        tableView.reloadData()
+        reloadView()
         select(keep, scroll: false)
     }
 
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        updateStatus()
-        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
-            panel.reloadData()
-        }
-    }
+    func tableViewSelectionDidChange(_ notification: Notification) { selectionChanged() }
 
     func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? {
         guard tableColumn?.identifier.rawValue == "name", row < entries.count else { return nil }
@@ -704,42 +845,41 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                    proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        let folder = dropOperation == .on ? self.folder(at: row) : nil
+        if folder == nil { tableView.setDropRow(-1, dropOperation: .on) }
+        return dragOperation(info, onto: folder ?? directory)
+    }
+
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
+                   dropOperation: NSTableView.DropOperation) -> Bool {
+        let folder = dropOperation == .on ? self.folder(at: row) : nil
+        return drop(info, onto: folder ?? directory)
+    }
+
+    func folder(at row: Int) -> URL? {
+        return entries.indices.contains(row) && entries[row].isFolder ? entries[row].url : nil
+    }
+
+    /// Wie im Finder: Wahltaste kopiert, Befehlstaste bewegt,
+    /// sonst gleiches Laufwerk = bewegen, anderes = kopieren.
+    func dragOperation(_ info: NSDraggingInfo, onto target: URL) -> NSDragOperation {
         guard root?.isBusy == false else { return [] }
-        var target = directory
-        if dropOperation == .on, row >= 0, row < entries.count, entries[row].isFolder {
-            target = entries[row].url
-        } else {
-            tableView.setDropRow(-1, dropOperation: .on)
-        }
         let sources = fileURLs(on: info.draggingPasteboard)
         guard let first = sources.first, !sources.contains(where: { $0.path == target.path }) else { return [] }
-
-        // Wie im Finder: Wahltaste kopiert, Befehlstaste bewegt,
-        // sonst gleiches Laufwerk = bewegen, anderes = kopieren.
         let mask = info.draggingSourceOperationMask
         let operation: NSDragOperation
         if mask.contains(.copy) && mask.contains(.move) {
             operation = Files.sameVolume(first, target) ? .move : .copy
-        } else if mask.contains(.copy) {
-            operation = .copy
-        } else if mask.contains(.move) {
-            operation = .move
-        } else if mask.contains(.generic) {
-            operation = .generic
         } else {
-            return []
+            operation = ([.copy, .move, .generic] as [NSDragOperation]).first { mask.contains($0) } ?? []
         }
         if operation != .copy, sources.allSatisfy({ $0.deletingLastPathComponent().path == target.path }) { return [] }
         return operation
     }
 
-    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
-                   dropOperation: NSTableView.DropOperation) -> Bool {
-        let onFolder = dropOperation == .on && row >= 0 && row < entries.count && entries[row].isFolder
-        let target = onFolder ? entries[row].url : directory
+    func drop(_ info: NSDraggingInfo, onto target: URL) -> Bool {
         let sources = fileURLs(on: info.draggingPasteboard)
-        let operation = self.tableView(tableView, validateDrop: info, proposedRow: row,
-                                       proposedDropOperation: dropOperation)
+        let operation = dragOperation(info, onto: target)
         guard !sources.isEmpty, operation != [] else { return false }
         // Erst den Ziehvorgang beenden, dann evtl. Rückfragen stellen.
         DispatchQueue.main.async { [weak self] in
@@ -780,9 +920,9 @@ final class PaneController: NSViewController, NSTableViewDataSource, NSTableView
     }
 
     func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
-        // Pfeil hoch/runter blättert in der Liste weiter.
-        guard event.type == .keyDown, event.keyCode == 125 || event.keyCode == 126 else { return false }
-        table.keyDown(with: event)
+        // Pfeiltasten blättern weiter, in der Symbolansicht auch seitwärts.
+        guard event.type == .keyDown, (showsIcons ? 123...126 : 125...126).contains(event.keyCode) else { return false }
+        if showsIcons { grid.keyDown(with: event) } else { table.keyDown(with: event) }
         return true
     }
 }

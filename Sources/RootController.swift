@@ -14,11 +14,16 @@ final class RootController: NSViewController {
             fillNetworkMenu()
         }
     }
+    /// Besuchte Ordner, neueste zuerst.
+    var history: [Bookmark] = BookmarkStore.load(BookmarkStore.history) {
+        didSet { BookmarkStore.save(history, as: BookmarkStore.history) }
+    }
     var connecting = Set<UUID>() { didSet { sidebar.reload() } }
     var connectingAddresses = Set<String>()
     var networkMenu: NSMenu? { didSet { fillNetworkMenu() } }
     private(set) var active: PaneController
     private let split = NSSplitView()
+    private let panes = PaneSplitView()
     private var job: TransferJob?
     private var progress: ProgressSheet?
 
@@ -46,8 +51,10 @@ final class RootController: NSViewController {
         split.isVertical = true
         split.dividerStyle = .thin
         split.addArrangedSubview(sidebar.view)
-        split.addArrangedSubview(left.view)
-        split.addArrangedSubview(right.view)
+        panes.isVertical = true
+        panes.addArrangedSubview(left.view)
+        panes.addArrangedSubview(right.view)
+        split.addArrangedSubview(panes)
         // Beim Vergrößern des Fensters behält die Seitenleiste ihre Breite.
         split.setHoldingPriority(NSLayoutConstraint.Priority(260), forSubviewAt: 0)
 
@@ -81,7 +88,8 @@ final class RootController: NSViewController {
         view.layoutSubtreeIfNeeded()
         let sideWidth: CGFloat = 210
         split.setPosition(sideWidth, ofDividerAt: 0)
-        split.setPosition(sideWidth + (split.bounds.width - sideWidth) / 2, ofDividerAt: 1)
+        split.layoutSubtreeIfNeeded()
+        panes.setPosition((panes.bounds.width - panes.dividerThickness) / 2, ofDividerAt: 0)
         left.focus()
     }
 
@@ -115,6 +123,20 @@ final class RootController: NSViewController {
         RootController.showHidden.toggle()
         reloadBoth()
     }
+
+    // MARK: Schriftgröße
+
+    @objc func largerFont(_ sender: Any?) { setFontSize(Look.size + 1) }
+    @objc func smallerFont(_ sender: Any?) { setFontSize(Look.size - 1) }
+    @objc func normalFont(_ sender: Any?) { setFontSize(Look.normalSize) }
+
+    private func setFontSize(_ size: CGFloat) {
+        Look.size = size
+        for pane in [left, right] { pane.applyFontSize() }
+        sidebar.applyFontSize()
+    }
+
+    @objc func clearHistory(_ sender: Any?) { history = [] }
 
     // MARK: Kopieren und Bewegen
 
@@ -234,6 +256,13 @@ final class RootController: NSViewController {
     func showError(_ title: String, _ text: String) {
         let alert = NSAlert()
         alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = text
+        alert.runModal()
+    }
+
+    func showInfo(_ title: String, _ text: String) {
+        let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
         alert.runModal()
