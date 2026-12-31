@@ -27,6 +27,10 @@ Veröffentlichte Versionen sind signiert und von Apple beglaubigt. Testversionen
 
     xattr -dr com.apple.quarantine Doppelfinder.app
 
+## iPad
+
+Unter `iPad/` liegt eine eigene App für iPadOS 16 und neuer, bisher nur für den Simulator. Sie teilt sich `Model.swift` und `Transfer.swift` mit der Mac-App. Projekt erzeugen: `brew install xcodegen`, dann `xcodegen --spec iPad/project.yml`.
+
 ## Veröffentlichen
 
 Die Signatur-Geheimnisse liegen im Repo Cammello, deshalb in zwei Schritten:
