@@ -110,13 +110,33 @@ final class PadTests: XCTestCase {
         XCTAssertNil(text("a/zwei.txt"))
     }
 
-    func testConflictAsksFirst() async throws {
-        panes.activate(panes.left)
-        select(["eins.txt"], in: panes.left)
-        panes.sendSelection(move: true)
-        try await until("Rückfrage") { self.panes.presentedViewController is UIAlertController }
+    func testConflicts() async throws {
+        let ask = panes.decide
+        defer { panes.decide = ask }
+        var asked = 0
+        func send(_ choice: PanesController.Choice, move: Bool) async throws {
+            let before = asked
+            panes.decide = { source, _ in
+                asked += 1
+                XCTAssertEqual(source.lastPathComponent, "eins.txt")
+                return (choice, false)
+            }
+            panes.activate(panes.left)
+            select(["eins.txt"], in: panes.left)
+            panes.sendSelection(move: move)
+            XCTAssertTrue(panes.isBusy)
+            try await until("fertig") { asked == before + 1 && !self.panes.isBusy }
+        }
+        try await send(.cancel, move: true)
+        try await send(.skip, move: true)
         XCTAssertEqual(text("b/eins.txt"), "alt")
         XCTAssertEqual(text("a/eins.txt"), "eins")
+        try await send(.both, move: false)
+        XCTAssertEqual(text("b/eins.txt"), "alt")
+        XCTAssertEqual(text("b/eins Kopie.txt"), "eins")
+        try await send(.replace, move: true)
+        XCTAssertEqual(text("b/eins.txt"), "eins")
+        XCTAssertNil(text("a/eins.txt"))
     }
 
     func testReplaceAndSeparateRoots() throws {

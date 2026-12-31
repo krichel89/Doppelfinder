@@ -265,6 +265,12 @@ final class PanesController: UIViewController {
     }
 
     enum Choice { case both, replace, skip, cancel }
+    typealias Answer = (choice: Choice, forAll: Bool)
+
+    /// Entscheidet bei Namenskonflikten; normalerweise fragt ein Dialog.
+    lazy var decide: (_ source: URL, _ several: Bool) async -> Answer = { [weak self] source, several in
+        await self?.askConflict(source, several: several) ?? (.cancel, false)
+    }
 
     /// Klärt alle Namenskonflikte vor dem Start. nil = abgebrochen.
     private func plan(_ sources: [URL], to folder: URL, move: Bool) async -> [TransferItem]? {
@@ -283,7 +289,7 @@ final class PanesController: UIViewController {
             case .taken(let url):
                 var choice = forAll
                 if choice == nil {
-                    let answer = await askConflict(source, folder: folder, several: sources.count > 1)
+                    let answer = await decide(source, sources.count > 1)
                     choice = answer.choice
                     if answer.forAll { forAll = answer.choice }
                 }
@@ -300,13 +306,13 @@ final class PanesController: UIViewController {
         return items
     }
 
-    private func askConflict(_ source: URL, folder: URL, several: Bool) async -> (choice: Choice, forAll: Bool) {
+    private func askConflict(_ source: URL, several: Bool) async -> Answer {
         return await withCheckedContinuation { answer in
             let alert = UIAlertController(
                 title: "„\(source.lastPathComponent)“ gibt es dort schon",
                 message: "Ersetzen löscht das vorhandene Objekt, je nach Speicherort endgültig. Ordner werden als Ganzes ersetzt.",
                 preferredStyle: .alert)
-            func add(_ title: String, _ style: UIAlertAction.Style, _ choice: Choice, _ all: Bool) {
+            @MainActor func add(_ title: String, _ style: UIAlertAction.Style, _ choice: Choice, _ all: Bool) {
                 alert.addAction(UIAlertAction(title: title, style: style) { _ in answer.resume(returning: (choice, all)) })
             }
             add("Beide behalten", .default, .both, false)
